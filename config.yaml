@@ -1,0 +1,88 @@
+# Thresholds the scanner reads on every start. Secrets stay in .env.
+
+max_opens_per_cycle: 5
+max_links_per_cycle: 30
+max_scrolls_per_surface: 3
+empty_scrolls_stop: 2
+newest_topup_threshold: 3
+
+price_min: 70
+price_max: 400
+max_distance_miles: 22
+collection_only_max_miles: 15
+min_title_chars: 8
+
+min_net_profit: 35
+min_confidence: 0.65
+implausible_multiple: 3
+
+reeval_drop_pct: 0.10
+reeval_drop_gbp: 15
+
+pause_between_cycles_min: 18
+pause_between_cycles_max: 30
+pause_between_opens_min: 5
+pause_between_opens_max: 10
+pause_between_scrolls_min: 3
+pause_between_scrolls_max: 6
+session_pause_minutes: 45
+model_error_limit: 3
+# A listing whose model call failed waits this long before it can take another open slot.
+model_fail_cooldown_minutes: 20
+
+photos_per_listing: 2
+photo_max_edge: 768
+photo_retention_days: 14
+
+active_hours_enabled: true
+active_hours_start: "10:00"
+active_hours_end: "23:50"
+timezone: Europe/London
+daily_report_time: "21:00"
+queue_warn_minutes: 30
+
+ebay_fee_rate: 0.128
+ebay_fee_fixed: 0.30
+fuel_per_mile: 0.30
+offer_no_haggle_ratio: 0.97
+offer_hide_ratio: 0.70
+offer_round_to: 5
+
+primary_model: gemini-3.8-flash
+fallback_model: gpt-4o-mini
+
+marketplace_home: "https://www.facebook.com/marketplace/"
+# Filled by --setup from the address bar. Leave empty until then.
+newest_url: ""
+location_label: Cardiff
+
+chrome_profile_dir: chrome-profile
+db_path: data/scanner.db
+photos_dir: data/photos
+
+# Whole word or whole phrase, case-insensitive.
+# "collection only" is not a blanket ban: it drops a listing only when the
+# distance is above collection_only_max_miles or was not read.
+stop_words:
+  - broken
+  - parts
+  - spares
+  - repair
+  - damaged
+  - cracked
+  - fault
+  - faulty
+  - locked
+  - icloud
+  - wanted
+  - iso
+  - swap
+  - trade
+
+stop_phrases:
+  - for parts
+  - not working
+  - activation lock
+  - looking for
+  - collection only
+  - spares or repair
