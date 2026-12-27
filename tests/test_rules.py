@@ -13,6 +13,8 @@ from fbscan.filters import (  # noqa: E402
     StopList,
     card_reject_reason,
     detail_reject_reason,
+    estimated_distance_reject_reason,
+    extract_location,
     focus_listing_text,
     make_card,
     price_drop_reopen,
@@ -53,6 +55,9 @@ class FilterTests(unittest.TestCase):
         self.assertEqual(read_price("£450\n2019 Honda").value, 450)
         self.assertEqual(read_price("£1 250").value, 1250)
         self.assertEqual(read_price("£100 - £200").reason, "price_range")
+        self.assertEqual(read_price("£100–150").reason, "price_range")
+        self.assertEqual(read_price("£100–£150").reason, "price_range")
+        self.assertEqual(read_price("£100 to 150").reason, "price_range")
         self.assertEqual(read_price("Free sofa").reason, "price_free")
         self.assertEqual(read_price("Price on request").reason, "price_poa")
         self.assertEqual(read_price("POA").reason, "price_poa")
@@ -63,6 +68,11 @@ class FilterTests(unittest.TestCase):
         self.assertAlmostEqual(read_distance("22 miles"), 22)
         self.assertAlmostEqual(read_distance("10 km"), 10 * 0.621371)
         self.assertAlmostEqual(read_distance("less than 1 mile"), 0.9)
+
+    def test_extract_facebook_location(self):
+        self.assertEqual(extract_location("Listed here: Pontypridd, Mid Glamorgan"), "Pontypridd, Mid Glamorgan")
+        self.assertEqual(extract_location("Размещено здесь: Pontypridd, Mid Glamorgan"), "Pontypridd, Mid Glamorgan")
+        self.assertIsNone(extract_location("Good condition\nCollection only"))
 
     def test_unlocked_is_not_locked(self):
         words = stops()
@@ -109,7 +119,8 @@ class FilterTests(unittest.TestCase):
         far = card("1", 100, distance="16 miles", extra="Collection only")
         self.assertEqual(card_reject_reason(far, loaded, checker), "collection_only")
         unknown = card("1", 100, distance="", extra="Collection only")
-        self.assertEqual(card_reject_reason(unknown, loaded, checker), "collection_only")
+        # The card is only queued for detail inspection; unknown distance is not accepted.
+        self.assertIsNone(card_reject_reason(unknown, loaded, checker))
 
     def test_detail_filter_requires_distance_and_photo(self):
         loaded = cfg()
@@ -121,6 +132,25 @@ class FilterTests(unittest.TestCase):
         self.assertEqual(
             detail_reject_reason("Vintage brass lamp", "Good condition", None, 1, price, loaded, checker),
             "distance_unknown",
+        )
+        self.assertIsNone(
+            detail_reject_reason(
+                "Vintage brass lamp", "Good condition", None, 1, price, loaded, checker,
+                allow_unknown_distance=True,
+            )
+        )
+        self.assertEqual(
+            detail_reject_reason(
+                "Vintage brass lamp", "Collection only", None, 1, price, loaded, checker,
+                allow_unknown_distance=True,
+            ),
+            None,
+        )
+        self.assertEqual(loaded.max_distance_miles, 22)
+        self.assertEqual(loaded.collection_only_max_miles, 15)
+        self.assertEqual(
+            detail_reject_reason("Vintage brass lamp", "Good condition", 23, 1, price, loaded, checker),
+            "distance",
         )
         self.assertEqual(
             detail_reject_reason("Vintage brass lamp", "for parts", 8, 1, price, loaded, checker),
@@ -325,12 +355,15 @@ class ModelParseTests(unittest.TestCase):
         raw = """
         {"worth_flip": true, "estimated_sell_price_gbp": 210, "confidence": 0.8,
          "liquidity": "Medium", "exit_channel": "local", "category_guess": "lamp",
-         "reason": "clean", "risks": ["no box"], "red_flags": []}
+         "reason": "clean", "risks": ["no box"], "red_flags": [],
+         "estimated_distance_miles": 12.5, "distance_confidence": 0.9}
         """
         parsed = decode_evaluation(raw, "gemini-3.8-flash")
         self.assertTrue(parsed.worth_flip)
         self.assertEqual(parsed.liquidity, "medium")
         self.assertEqual(parsed.risks, ["no box"])
+        self.assertEqual(parsed.estimated_distance_miles, 12.5)
+        self.assertEqual(parsed.distance_confidence, 0.9)
         with self.assertRaises(ModelError):
             decode_evaluation("not json", "gemini-3.8-flash")
 
@@ -351,6 +384,17 @@ class ModelParseTests(unittest.TestCase):
         self.assertEqual(stored_verdict_reason(stored), "margin does not cover the risks")
 
 
+class EstimatedDistanceTests(unittest.TestCase):
+    def test_final_distance_limits_are_hard_and_unknown_is_rejected(self):
+        loaded = cfg()
+        self.assertIsNone(estimated_distance_reject_reason(22, False, loaded))
+        self.assertEqual(estimated_distance_reject_reason(22.01, False, loaded), "distance")
+        self.assertIsNone(estimated_distance_reject_reason(15, True, loaded))
+        self.assertEqual(estimated_distance_reject_reason(15.01, True, loaded), "collection_only")
+        self.assertEqual(estimated_distance_reject_reason(None, False, loaded), "location_unknown")
+        self.assertEqual(estimated_distance_reject_reason(None, True, loaded), "location_unknown")
+
+
 class DatabaseTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -361,6 +405,14 @@ class DatabaseTests(unittest.TestCase):
     def tearDown(self):
         self.db.close()
         self.tmp.cleanup()
+
+    def test_location_distance_cache(self):
+        self.assertEqual(self.db.get_state("missing", "fallback"), "fallback")
+        self.db.set_state("kept", "value")
+        self.assertEqual(self.db.get_state("kept"), "value")
+        self.assertIsNone(self.db.get_location_distance("Pontypridd, Mid Glamorgan"))
+        self.db.cache_location_distance("Pontypridd, Mid Glamorgan", 17.4, self.t0)
+        self.assertAlmostEqual(self.db.get_location_distance("  PONTYPRIDD,   MID GLAMORGAN "), 17.4)
 
     def test_queue_order_price_drop_and_labels(self):
         self.assertTrue(self.db.needs_setup())

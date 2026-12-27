@@ -12,7 +12,10 @@ from fbscan.filters import (
     StopList,
     card_reject_reason,
     detail_reject_reason,
+    estimated_distance_reject_reason,
+    extract_location,
     extract_title,
+    has_collection_only,
     focus_listing_text,
     make_card,
     price_drop_reopen,
@@ -312,6 +315,10 @@ def _open_one(
     distance = read_distance(focused[:1500])
     if distance is None:
         distance = listing.distance_miles
+    seller_location = extract_location(focused)
+    if distance is None and seller_location:
+        distance = db.get_location_distance(seller_location)
+    may_estimate_distance = distance is None and bool(seller_location)
     blobs = _photos(browser, cfg, detail.get("images") or [])
     reason = detail_reject_reason(
         title,
@@ -321,12 +328,13 @@ def _open_one(
         price,
         cfg,
         stops,
+        allow_unknown_distance=may_estimate_distance,
     )
     asking = price.value if price.ok else listing.last_seen_price
-    if reason or asking is None or distance is None:
+    if reason or asking is None or (distance is None and not may_estimate_distance):
         db.mark_rejected_detail(
             listing.item_id,
-            reason or "distance_unknown",
+            reason or "location_unknown",
             asking,
             distance,
             utcnow(),
@@ -361,12 +369,33 @@ def _open_one(
             description=focused,
             images=blobs,
             ledger=book,
+            location=seller_location or "",
         )
     except ModelError as exc:
         _model_failed(db, cfg, listing.item_id, listing.status, exc, stats)
         return
 
     stats.model_errors = 0
+    if distance is None:
+        estimate = result.estimated_distance_miles
+        # Model confidence is only a gate, not proof: malformed/out-of-range
+        # estimates are rejected by the parser and unknown locations never pass.
+        if estimate is None or result.distance_confidence < 0.80:
+            db.mark_rejected_detail(listing.item_id, "location_unknown", asking, None, utcnow())
+            stats.filtered += 1
+            log.info("location estimate unavailable/uncertain %s (%s)", listing.item_id, seller_location)
+            return
+        distance = estimate
+        db.cache_location_distance(seller_location, distance, utcnow())
+    distance_reason = estimated_distance_reject_reason(
+        distance,
+        has_collection_only(focused),
+        cfg,
+    )
+    if distance_reason:
+        db.mark_rejected_detail(listing.item_id, distance_reason, asking, distance, utcnow())
+        stats.filtered += 1
+        return
     try:
         _finish_evaluation(
             db,

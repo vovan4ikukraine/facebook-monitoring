@@ -153,6 +153,15 @@ class Database:
                 key TEXT PRIMARY KEY,
                 value TEXT
             );
+            CREATE TABLE IF NOT EXISTS location_distances (
+                location_key TEXT PRIMARY KEY,
+                distance_miles REAL NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS processed_telegram_updates (
+                update_id INTEGER PRIMARY KEY,
+                processed_at TEXT NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS trades (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 item_id TEXT,
@@ -176,6 +185,39 @@ class Database:
         if row is None or row["value"] is None:
             return default
         return str(row["value"])
+
+    def get_location_distance(self, location_key: str) -> float | None:
+        key = " ".join(location_key.casefold().split())
+        if not key:
+            return None
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT distance_miles FROM location_distances WHERE location_key = ?", (key,)
+            ).fetchone()
+        return float(row["distance_miles"]) if row is not None else None
+
+    def cache_location_distance(self, location_key: str, distance_miles: float, now: datetime) -> None:
+        key = " ".join(location_key.casefold().split())
+        if not key or not 0 <= distance_miles <= 300:
+            return
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO location_distances(location_key, distance_miles, updated_at) VALUES (?, ?, ?) "
+                "ON CONFLICT(location_key) DO UPDATE SET distance_miles = excluded.distance_miles, "
+                "updated_at = excluded.updated_at",
+                (key, float(distance_miles), iso(now)),
+            )
+            self._conn.commit()
+
+    def claim_telegram_update(self, update_id: int) -> bool:
+        """Atomically claim an update so a replay after restart cannot repeat a command."""
+        with self._lock:
+            cur = self._conn.execute(
+                "INSERT OR IGNORE INTO processed_telegram_updates(update_id, processed_at) VALUES (?, ?)",
+                (int(update_id), iso(datetime.now().astimezone())),
+            )
+            self._conn.commit()
+            return cur.rowcount == 1
 
     def set_state(self, key: str, value: str | None) -> None:
         with self._lock:

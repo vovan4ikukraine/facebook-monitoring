@@ -16,7 +16,8 @@ Strict rules:
 - Realistic sell price = what it actually sells for in similar condition, not peak optimistic price.
 - Do not compute profit, fees, or an offer price. Those are calculated outside the model.
 - If the item is hard to test, has high scam risk, low demand, or missing critical parts — lower confidence or reject.
-- Never invent information not visible in the listing or photos.
+- Never invent information not visible in the listing or photos, except for the separate geographic estimate requested below.
+- When Distance from Cardiff is unknown and a seller location is supplied, estimate the conservative upper-end driving distance in miles from Cardiff to that place using known UK geography. Do not use straight-line distance. If the place is ambiguous, cannot be identified, or the estimate is uncertain, return null for estimated_distance_miles and a low distance_confidence. Do not guess a nearby town. The estimate must be a conservative upper bound, not an optimistic minimum. When a numeric distance is already provided, return null for estimated_distance_miles and 0 for distance_confidence.
 - If the message includes an operator ledger, it is this flipper's real buys and sells. Calibrate liquidity and the sell price to similar realised results, and stay conservative. Do not copy a past price onto a different item. Thin, slow, or still unsold results for the same kind of goods are a reason to reject or to cut the sell price. Unrelated stock that is still holding is not a reason to reject.
 
 Return ONLY valid JSON matching the schema. No extra text."""
@@ -63,6 +64,8 @@ class Evaluation:
     red_flags: list[str]
     raw_json: str
     model: str
+    estimated_distance_miles: float | None = None
+    distance_confidence: float = 0.0
 
 
 def attach_ledger(text: str, ledger: str) -> str:
@@ -78,6 +81,7 @@ def listing_text(
     distance: float | None,
     description: str,
     ledger: str = "",
+    location: str = "",
 ) -> str:
     if distance is None:
         distance_text = "unknown"
@@ -89,6 +93,7 @@ def listing_text(
             f"Listing title: {title}\n"
             f"Asking price GBP: {asking:.0f}\n"
             f"Distance from Cardiff in miles: {distance_text}\n"
+            f"Seller location from Facebook: {(location or 'unknown').strip()}\n"
             f"Description:\n{body}"
         ),
         ledger,
@@ -108,6 +113,12 @@ def parse_evaluation(payload: object, raw: str, model: str) -> Evaluation:
         reason = _text(payload.get("reason"))
         risks = _str_list(payload.get("risks", []))
         flags = _str_list(payload.get("red_flags", []))
+        estimated_distance = payload.get("estimated_distance_miles")
+        if estimated_distance is not None:
+            estimated_distance = _as_float(estimated_distance, "estimated_distance_miles")
+            if estimated_distance < 0 or estimated_distance > 300:
+                raise ValueError("estimated_distance_miles")
+        distance_confidence = _confidence(payload.get("distance_confidence", 0))
     except (TypeError, ValueError) as exc:
         raise ModelError(str(exc), raw=raw, model=model) from exc
     if sell < 0:
@@ -124,6 +135,8 @@ def parse_evaluation(payload: object, raw: str, model: str) -> Evaluation:
         red_flags=flags,
         raw_json=raw,
         model=model,
+        estimated_distance_miles=estimated_distance,
+        distance_confidence=distance_confidence,
     )
 
 
@@ -136,8 +149,9 @@ def evaluate(
     description: str,
     images: list[bytes],
     ledger: str = "",
+    location: str = "",
 ) -> Evaluation:
-    text = listing_text(title, asking, distance, description, ledger)
+    text = listing_text(title, asking, distance, description, ledger, location)
     raw, model = _complete(
         cfg,
         text,
@@ -443,6 +457,8 @@ def _gemini_schema(types):
             "reason": schema(type=kind.STRING),
             "risks": schema(type=kind.ARRAY, items=schema(type=kind.STRING)),
             "red_flags": schema(type=kind.ARRAY, items=schema(type=kind.STRING)),
+            "estimated_distance_miles": schema(type=kind.NUMBER, nullable=True),
+            "distance_confidence": schema(type=kind.NUMBER),
         },
         required=[
             "worth_flip",
@@ -454,6 +470,8 @@ def _gemini_schema(types):
             "reason",
             "risks",
             "red_flags",
+            "estimated_distance_miles",
+            "distance_confidence",
         ],
     )
 
@@ -482,6 +500,8 @@ _OPENAI_SCHEMA = {
         "reason": {"type": "string"},
         "risks": {"type": "array", "items": {"type": "string"}},
         "red_flags": {"type": "array", "items": {"type": "string"}},
+        "estimated_distance_miles": {"type": ["number", "null"]},
+        "distance_confidence": {"type": "number"},
     },
     "required": [
         "worth_flip",
@@ -493,6 +513,8 @@ _OPENAI_SCHEMA = {
         "reason",
         "risks",
         "red_flags",
+        "estimated_distance_miles",
+        "distance_confidence",
     ],
 }
 
