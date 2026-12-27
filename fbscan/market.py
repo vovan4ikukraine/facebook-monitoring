@@ -71,9 +71,11 @@ class MarketSnapshot:
             "IMPORTANT: sold prices are transaction evidence; active listings are asking prices, not completed sales.",
         ]
         if self.has_sold_evidence:
+            p25 = self.sold_p25 if self.sold_p25 is not None else self.sold_median
+            p75 = self.sold_p75 if self.sold_p75 is not None else self.sold_median
             lines.append(
                 f"eBay UK sold: {self.sold_count} matching sales; median £{self.sold_median:.2f}; "
-                f"middle range £{self.sold_p25:.2f}–£{self.sold_p75:.2f}."
+                f"middle range £{p25:.2f}–£{p75:.2f}."
             )
             for item in self.sold_items[:5]:
                 lines.append(
