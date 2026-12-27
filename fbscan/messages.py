@@ -38,9 +38,13 @@ def format_alert(
         lines.append(title.strip())
     lines.append("")
     lines.append(f"💰 {money(asking)} → est. sell {money(sell)}")
+    fee_cost = sell * fee_rate + fee_fixed
     lines.append(
-        f"📈 Profit ~{money(round(net))} | Conf {confidence:.2f} | Liquidity: {liquidity}"
+        f"📈 Net profit ~{money(round(net))} | Conf {confidence:.2f} | Liquidity: {liquidity}"
     )
+    lines.append(f"💸 Fees ~{money(fee_cost)} | Fuel ~{money(fuel)}")
+    if max_buy is not None:
+        lines.append(f"🧾 Max buy price: {money(max_buy)}")
     lines.append(f"📍 {miles_text(distance)} | {location}")
     if verdict:
         lines.append(f"Verdict: {verdict.strip()}")
@@ -53,6 +57,10 @@ def format_alert(
         lines.append(f"Risks: {risk_line}")
     if offer is not None:
         lines.append(f"Offer up to: {money(offer)}")
+    if seller_questions:
+        lines.append("")
+        lines.append("Ask seller:")
+        lines.extend(f"• {question}" for question in seller_questions[:4])
     lines.append("")
     lines.append(f"🔗 {url}")
     lines.append("💬 Draft message:")
