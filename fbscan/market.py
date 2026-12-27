@@ -119,10 +119,14 @@ class MarketSnapshot:
     def alert_lines(self) -> list[str]:
         lines = ["📊 Рынок (UK):"]
         if self.has_sold_evidence:
+            p25 = self.sold_p25 if self.sold_p25 is not None else self.sold_median
+            p75 = self.sold_p75 if self.sold_p75 is not None else self.sold_median
             lines.append(
                 f"eBay продано: {self.sold_count} · медиана £{self.sold_median:.0f} "
-                f"(£{self.sold_p25:.0f}–£{self.sold_p75:.0f})"
+                f"(£{p25:.0f}–£{p75:.0f})"
             )
+            if self.sold_items and self.sold_items[0].url:
+                lines.append("Пример продажи: " + self.sold_items[0].url)
         else:
             lines.append("eBay продано: нет подтверждённой выборки")
         if self.ebay_active_count:
