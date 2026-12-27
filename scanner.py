@@ -76,6 +76,7 @@ def run_forever(cfg, db: Database) -> None:
         lambda: build_status(db),
         on_text=lambda text, reply_to: handle_message(db, text, reply_to, utcnow()),
         on_taken=lambda item_id: handle_taken(db, item_id, utcnow()),
+        db=db,
     )
     tg.start()
     browser: Browser | None = None
