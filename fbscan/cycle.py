@@ -384,8 +384,9 @@ def _open_one(
             if cfg.market_required:
                 now = utcnow()
                 db.add_evaluation(listing.item_id, result.model, result.raw_json, None, False, "market_data_unavailable", now)
-                db.mark_ai(listing.item_id, "ai_rejected", asking, distance, now, reject_reason="market_data_unavailable")
-                log.info("market research reject %s sold_count=%s errors=%s", listing.item_id, market.sold_count, market.source_errors)
+                db.mark_ai(listing.item_id, "queued", asking, distance, now, reject_reason="market_data_unavailable")
+                _cooldown(db, cfg, listing.item_id, requeue=True)
+                log.info("market research unavailable; queued for retry %s sold_count=%s errors=%s", listing.item_id, market.sold_count, market.source_errors)
                 return
         else:
             try:
