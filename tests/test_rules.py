@@ -13,6 +13,7 @@ from fbscan.filters import (  # noqa: E402
     StopList,
     card_reject_reason,
     detail_reject_reason,
+    estimated_distance_reject_reason,
     extract_location,
     focus_listing_text,
     make_card,
@@ -54,6 +55,9 @@ class FilterTests(unittest.TestCase):
         self.assertEqual(read_price("£450\n2019 Honda").value, 450)
         self.assertEqual(read_price("£1 250").value, 1250)
         self.assertEqual(read_price("£100 - £200").reason, "price_range")
+        self.assertEqual(read_price("£100–150").reason, "price_range")
+        self.assertEqual(read_price("£100–£150").reason, "price_range")
+        self.assertEqual(read_price("£100 to 150").reason, "price_range")
         self.assertEqual(read_price("Free sofa").reason, "price_free")
         self.assertEqual(read_price("Price on request").reason, "price_poa")
         self.assertEqual(read_price("POA").reason, "price_poa")
@@ -144,6 +148,10 @@ class FilterTests(unittest.TestCase):
         )
         self.assertEqual(loaded.max_distance_miles, 22)
         self.assertEqual(loaded.collection_only_max_miles, 15)
+        self.assertEqual(
+            detail_reject_reason("Vintage brass lamp", "Good condition", 23, 1, price, loaded, checker),
+            "distance",
+        )
         self.assertEqual(
             detail_reject_reason("Vintage brass lamp", "for parts", 8, 1, price, loaded, checker),
             "stop_word",
@@ -376,6 +384,17 @@ class ModelParseTests(unittest.TestCase):
         self.assertEqual(stored_verdict_reason(stored), "margin does not cover the risks")
 
 
+class EstimatedDistanceTests(unittest.TestCase):
+    def test_final_distance_limits_are_hard_and_unknown_is_rejected(self):
+        loaded = cfg()
+        self.assertIsNone(estimated_distance_reject_reason(22, False, loaded))
+        self.assertEqual(estimated_distance_reject_reason(22.01, False, loaded), "distance")
+        self.assertIsNone(estimated_distance_reject_reason(15, True, loaded))
+        self.assertEqual(estimated_distance_reject_reason(15.01, True, loaded), "collection_only")
+        self.assertEqual(estimated_distance_reject_reason(None, False, loaded), "location_unknown")
+        self.assertEqual(estimated_distance_reject_reason(None, True, loaded), "location_unknown")
+
+
 class DatabaseTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -387,12 +406,15 @@ class DatabaseTests(unittest.TestCase):
         self.db.close()
         self.tmp.cleanup()
 
-    def test_queue_order_price_drop_and_labels(self):    def test_location_distance_cache(self):
+    def test_location_distance_cache(self):
+        self.assertEqual(self.db.get_state("missing", "fallback"), "fallback")
+        self.db.set_state("kept", "value")
+        self.assertEqual(self.db.get_state("kept"), "value")
         self.assertIsNone(self.db.get_location_distance("Pontypridd, Mid Glamorgan"))
         self.db.cache_location_distance("Pontypridd, Mid Glamorgan", 17.4, self.t0)
         self.assertAlmostEqual(self.db.get_location_distance("  PONTYPRIDD,   MID GLAMORGAN "), 17.4)
 
-
+    def test_queue_order_price_drop_and_labels(self):
         self.assertTrue(self.db.needs_setup())
         self.db.upsert_sighting(card("1", 100), None, self.t0)
         self.db.upsert_sighting(card("2", 120), None, self.t0 + timedelta(minutes=1))
