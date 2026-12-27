@@ -264,7 +264,7 @@ def detail_reject_reason(
             return "collection_only"
     if distance is None and not allow_unknown_distance:
         return "distance_unknown"
-    if distance > cfg.max_distance_miles:
+    if distance is not None and distance > cfg.max_distance_miles:
         return "distance"
     if photo_count < 1:
         return "no_photo"
