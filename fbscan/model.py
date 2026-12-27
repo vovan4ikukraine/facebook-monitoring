@@ -280,6 +280,30 @@ def _complete(
             max_tokens=max_tokens,
         )
     except PrimaryUnavailable as exc:
+        if cfg.fallback_model.startswith("gemini-"):
+            logger.warning(
+                "Primary Gemini unavailable; switching to Gemini fallback model=%s",
+                cfg.fallback_model,
+            )
+            try:
+                return _primary(
+                    cfg,
+                    text,
+                    images,
+                    system=system,
+                    schema_fn=gemini_schema,
+                    max_tokens=max_tokens,
+                    model=cfg.fallback_model,
+                )
+            except PrimaryUnavailable as fallback_exc:
+                logger.error(
+                    "Gemini fallback unavailable model=%s error_type=%s",
+                    cfg.fallback_model, type(fallback_exc).__name__,
+                )
+                raise ModelError(
+                    f"Primary Gemini unavailable ({exc}); Gemini fallback unavailable ({fallback_exc})",
+                    model=cfg.fallback_model,
+                ) from fallback_exc
         if not cfg.openai_api_key:
             logger.warning(
                 "Gemini unavailable and OpenAI fallback is not configured; fallback_model=%s",
@@ -494,9 +518,11 @@ def _primary(
     system: str,
     schema_fn,
     max_tokens: int,
+    model: str | None = None,
 ) -> tuple[str, str]:
-    if cfg.primary_model in RETIRED_MODELS:
-        raise PrimaryUnavailable(f"{cfg.primary_model} is retired")
+    model_name = model or cfg.primary_model
+    if model_name in RETIRED_MODELS:
+        raise PrimaryUnavailable(f"{model_name} is retired")
     try:
         from google import genai
         from google.genai import types
@@ -516,7 +542,7 @@ def _primary(
     logger.info(
         "Gemini request start model=%s text_chars=%d system_chars=%d "
         "images=%d image_bytes=%d max_output_tokens=%d",
-        cfg.primary_model, len(text), len(system), len(images), image_bytes, max_tokens,
+        model_name, len(text), len(system), len(images), image_bytes, max_tokens,
     )
     response = None
     started = time.monotonic()
@@ -524,13 +550,13 @@ def _primary(
         attempt_started = time.monotonic()
         try:
             response = client.models.generate_content(
-                model=cfg.primary_model,
+                model=model_name,
                 contents=parts,
                 config=request_config,
             )
             logger.info(
                 "Gemini request success model=%s attempt=%d elapsed_seconds=%.2f",
-                cfg.primary_model, attempt + 1, time.monotonic() - attempt_started,
+                model_name, attempt + 1, time.monotonic() - attempt_started,
             )
             break
         except ModelError:
@@ -540,7 +566,7 @@ def _primary(
                 logger.error(
                     "Gemini request failed model=%s attempt=%d elapsed_seconds=%.2f "
                     "total_elapsed_seconds=%.2f error_type=%s",
-                    cfg.primary_model, attempt + 1, time.monotonic() - attempt_started,
+                    model_name, attempt + 1, time.monotonic() - attempt_started,
                     time.monotonic() - started, type(exc).__name__,
                 )
                 raise PrimaryUnavailable(str(exc)) from exc
@@ -553,7 +579,7 @@ def _primary(
             )
             logger.warning(
                 "Gemini transient error model=%s attempt=%d/3 error_type=%s retry_in_seconds=%.1f",
-                cfg.primary_model, attempt + 1, type(exc).__name__, delay,
+                model_name, attempt + 1, type(exc).__name__, delay,
             )
             time.sleep(delay)
     if response is None:
@@ -562,14 +588,14 @@ def _primary(
     if not raw:
         logger.warning(
             "Gemini returned empty response model=%s total_elapsed_seconds=%.2f",
-            cfg.primary_model, time.monotonic() - started,
+            model_name, time.monotonic() - started,
         )
-        raise ModelError("empty model response", model=cfg.primary_model)
+        raise ModelError("empty model response", model=model_name)
     logger.info(
         "Gemini response received model=%s output_chars=%d total_elapsed_seconds=%.2f",
-        cfg.primary_model, len(raw), time.monotonic() - started,
+        model_name, len(raw), time.monotonic() - started,
     )
-    return raw, cfg.primary_model
+    return raw, model_name
 
 
 def _fallback(
