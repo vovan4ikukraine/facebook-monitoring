@@ -22,6 +22,7 @@ def format_alert(
     draft: str,
     old_price: float | None = None,
     verdict: str | None = None,
+    market_lines: list[str] | None = None,
 ) -> str:
     if old_price is not None and abs(old_price - asking) >= 0.01:
         head = f"🟢 FLIP CANDIDATE · {money(old_price)} → {money(asking)}"
@@ -38,6 +39,9 @@ def format_alert(
     lines.append(f"📍 {miles_text(distance)} | {location}")
     if verdict:
         lines.append(f"Verdict: {verdict.strip()}")
+    if market_lines:
+        lines.append("")
+        lines.extend(str(line) for line in market_lines)
     lines.append("")
     risk_line = _risks(risks, red_flags)
     if risk_line:
@@ -80,6 +84,7 @@ def alert_from_eval(
     net: float,
     offer: int | None,
     verdict: str | None = None,
+    market_lines: list[str] | None = None,
 ) -> str:
     del channel
     draft = draft_message(asking, offer, cfg)
@@ -99,6 +104,7 @@ def alert_from_eval(
         draft=draft,
         old_price=old_price,
         verdict=verdict,
+        market_lines=market_lines,
     )
 
 
