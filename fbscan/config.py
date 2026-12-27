@@ -179,6 +179,8 @@ def require_secrets(cfg: Config) -> None:
         missing.append("GEMINI_API_KEY")
     if cfg.market_required and not cfg.soldcomps_api_key:
         missing.append("SOLDCOMPS_API_KEY (required when market_required is true)")
+    if cfg.market_required and not (cfg.ebay_client_id and cfg.ebay_client_secret):
+        missing.append("EBAY_CLIENT_ID and EBAY_CLIENT_SECRET (required for current eBay prices)")
     if missing:
         raise SystemExit("В .env не хватает: " + ", ".join(missing))
 
