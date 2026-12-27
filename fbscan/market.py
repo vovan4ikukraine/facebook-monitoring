@@ -213,7 +213,7 @@ def _request_json(url: str, *, headers: dict | None = None, data: bytes | None =
 
 def sold_market_query(query: str) -> str:
     """Avoid storage suffixes on numeric tokens; SoldComps matches numbers as whole tokens."""
-    return re.sub(r"\\b(\\d+)\\s*GB\\b", r"\\1", query, flags=re.I)
+    return re.sub(r"\b(\d+)\s*GB\b", r"\1", query, flags=re.I)
 
 
 def _fetch_sold(snapshot: MarketSnapshot, api_key: str, limit: int) -> None:
