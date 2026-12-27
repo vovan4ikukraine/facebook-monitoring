@@ -65,12 +65,12 @@ class FilterTests(unittest.TestCase):
         self.assertAlmostEqual(read_distance("10 km"), 10 * 0.621371)
         self.assertAlmostEqual(read_distance("less than 1 mile"), 0.9)
 
-    def test_unlocked_is_not_locked(self):    def test_extract_facebook_location(self):
+    def test_extract_facebook_location(self):
         self.assertEqual(extract_location("Listed here: Pontypridd, Mid Glamorgan"), "Pontypridd, Mid Glamorgan")
         self.assertEqual(extract_location("Размещено здесь: Pontypridd, Mid Glamorgan"), "Pontypridd, Mid Glamorgan")
         self.assertIsNone(extract_location("Good condition\nCollection only"))
 
-
+    def test_unlocked_is_not_locked(self):
         words = stops()
         self.assertIsNone(words.hit("Factory unlocked phone"))
         self.assertIsNotNone(words.hit("iPhone locked"))
