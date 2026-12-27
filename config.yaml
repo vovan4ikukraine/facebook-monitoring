@@ -49,7 +49,7 @@ offer_hide_ratio: 0.70
 offer_round_to: 5
 
 primary_model: gemini-3.8-flash
-fallback_model: gpt-4o-mini
+fallback_model: gemini-3.5-flash-lite
 
 marketplace_home: "https://www.facebook.com/marketplace/"
 # Filled by --setup from the address bar. Leave empty until then.
