@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import base64
 import json
+import logging
 import math
+import random
 import re
 import time
 from dataclasses import dataclass
@@ -31,6 +33,9 @@ If the message includes an operator ledger, use this flipper's real results for 
 Return ONLY valid JSON matching the schema. No extra text."""
 
 _FENCE_RE = re.compile(r"^\s*```(?:json)?\s*|\s*```\s*$", re.IGNORECASE)
+
+
+logger = logging.getLogger(__name__)
 
 
 class ModelError(Exception):
@@ -276,7 +281,15 @@ def _complete(
         )
     except PrimaryUnavailable as exc:
         if not cfg.openai_api_key:
+            logger.warning(
+                "Gemini unavailable and OpenAI fallback is not configured; fallback_model=%s",
+                cfg.fallback_model,
+            )
             raise ModelError(str(exc), model=cfg.primary_model) from exc
+        logger.warning(
+            "Gemini unavailable; switching to OpenAI fallback model=%s",
+            cfg.fallback_model,
+        )
         try:
             return _fallback(
                 cfg,
@@ -331,6 +344,11 @@ def _complete_validated(
         except ModelError as exc:
             last_error = exc
             if attempt == 0:
+                logger.warning(
+                    "Model response failed JSON/schema validation model=%s; "
+                    "retrying once with same input (images=%d, image_bytes=%d)",
+                    model, len(images), sum(len(blob) for blob in images),
+                )
                 continue
             raise
     assert last_error is not None
@@ -455,6 +473,19 @@ def _is_transient_provider_error(exc: Exception) -> bool:
     )
 
 
+
+def _retry_after_seconds(exc: Exception) -> float | None:
+    """Read a provider Retry-After hint when the SDK exposes response headers."""
+    response = getattr(exc, "response", None)
+    headers = getattr(response, "headers", None)
+    if headers is None:
+        return None
+    try:
+        value = headers.get("Retry-After") or headers.get("retry-after")
+        return max(0.0, float(value)) if value is not None else None
+    except (TypeError, ValueError):
+        return None
+
 def _primary(
     cfg: Config,
     text: str,
@@ -481,27 +512,63 @@ def _primary(
         response_schema=schema_fn(types),
         max_output_tokens=max_tokens,
     )
+    image_bytes = sum(len(blob) for blob in images)
+    logger.info(
+        "Gemini request start model=%s text_chars=%d system_chars=%d "
+        "images=%d image_bytes=%d max_output_tokens=%d",
+        cfg.primary_model, len(text), len(system), len(images), image_bytes, max_tokens,
+    )
     response = None
-    for attempt, delay in enumerate((0, 2, 5)):
+    started = time.monotonic()
+    for attempt in range(3):
+        attempt_started = time.monotonic()
         try:
             response = client.models.generate_content(
                 model=cfg.primary_model,
                 contents=parts,
                 config=request_config,
             )
+            logger.info(
+                "Gemini request success model=%s attempt=%d elapsed_seconds=%.2f",
+                cfg.primary_model, attempt + 1, time.monotonic() - attempt_started,
+            )
             break
         except ModelError:
             raise
         except Exception as exc:
             if not _is_transient_provider_error(exc) or attempt == 2:
+                logger.error(
+                    "Gemini request failed model=%s attempt=%d elapsed_seconds=%.2f "
+                    "total_elapsed_seconds=%.2f error_type=%s",
+                    cfg.primary_model, attempt + 1, time.monotonic() - attempt_started,
+                    time.monotonic() - started, type(exc).__name__,
+                )
                 raise PrimaryUnavailable(str(exc)) from exc
-            if delay:
-                time.sleep(delay)
+            retry_after = _retry_after_seconds(exc)
+            base_delay = (2, 5)[attempt]
+            delay = (
+                max(retry_after, 0.5)
+                if retry_after is not None
+                else base_delay + random.uniform(0, 1.5)
+            )
+            logger.warning(
+                "Gemini transient error model=%s attempt=%d/3 error_type=%s retry_in_seconds=%.1f",
+                cfg.primary_model, attempt + 1, type(exc).__name__, delay,
+            )
+            time.sleep(delay)
     if response is None:
         raise PrimaryUnavailable("Gemini returned no response")
     raw = (getattr(response, "text", None) or "").strip()
     if not raw:
+        logger.warning(
+            "Gemini returned empty response model=%s total_elapsed_seconds=%.2f",
+            cfg.primary_model, time.monotonic() - started,
+        )
         raise ModelError("empty model response", model=cfg.primary_model)
+    logger.info(
+        "Gemini response received model=%s output_chars=%d total_elapsed_seconds=%.2f",
+        cfg.primary_model, len(raw), time.monotonic() - started,
+    )
     return raw, cfg.primary_model
 
 
@@ -520,6 +587,12 @@ def _fallback(
     from openai import OpenAI
 
     client = OpenAI(api_key=cfg.openai_api_key, timeout=60)
+    image_bytes = sum(len(blob) for blob in images)
+    logger.info(
+        "OpenAI fallback request start model=%s text_chars=%d system_chars=%d "
+        "images=%d image_bytes=%d max_output_tokens=%d",
+        cfg.fallback_model, len(text), len(system), len(images), image_bytes, max_tokens,
+    )
     content: list[dict] = [{"type": "text", "text": text}]
     for blob in images:
         encoded = base64.b64encode(blob).decode("ascii")
@@ -547,10 +620,19 @@ def _fallback(
             },
         )
     except Exception as exc:
+        logger.error(
+            "OpenAI fallback failed model=%s error_type=%s",
+            cfg.fallback_model, type(exc).__name__,
+        )
         raise ModelError(str(exc), model=cfg.fallback_model) from exc
     raw = (response.choices[0].message.content or "").strip()
     if not raw:
+        logger.warning("OpenAI fallback returned empty response model=%s", cfg.fallback_model)
         raise ModelError("empty fallback response", model=cfg.fallback_model)
+    logger.info(
+        "OpenAI fallback response received model=%s output_chars=%d",
+        cfg.fallback_model, len(raw),
+    )
     return raw, cfg.fallback_model
 
 
