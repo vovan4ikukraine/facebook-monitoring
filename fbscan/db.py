@@ -158,6 +158,10 @@ class Database:
                 distance_miles REAL NOT NULL,
                 updated_at TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS processed_telegram_updates (
+                update_id INTEGER PRIMARY KEY,
+                processed_at TEXT NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS trades (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 item_id TEXT,
@@ -176,6 +180,12 @@ class Database:
         self._conn.commit()
 
     def get_state(self, key: str, default: str | None = None) -> str | None:
+        with self._lock:
+            row = self._conn.execute("SELECT value FROM state WHERE key = ?", (key,)).fetchone()
+        if row is None or row["value"] is None:
+            return default
+        return str(row["value"])
+
     def get_location_distance(self, location_key: str) -> float | None:
         key = " ".join(location_key.casefold().split())
         if not key:
@@ -199,11 +209,15 @@ class Database:
             )
             self._conn.commit()
 
+    def claim_telegram_update(self, update_id: int) -> bool:
+        """Atomically claim an update so a replay after restart cannot repeat a command."""
         with self._lock:
-            row = self._conn.execute("SELECT value FROM state WHERE key = ?", (key,)).fetchone()
-        if row is None or row["value"] is None:
-            return default
-        return str(row["value"])
+            cur = self._conn.execute(
+                "INSERT OR IGNORE INTO processed_telegram_updates(update_id, processed_at) VALUES (?, ?)",
+                (int(update_id), iso(datetime.now().astimezone())),
+            )
+            self._conn.commit()
+            return cur.rowcount == 1
 
     def set_state(self, key: str, value: str | None) -> None:
         with self._lock:
