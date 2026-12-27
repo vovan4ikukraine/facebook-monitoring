@@ -12,6 +12,7 @@ from fbscan.filters import (
     StopList,
     card_reject_reason,
     detail_reject_reason,
+    estimated_distance_reject_reason,
     extract_location,
     extract_title,
     has_collection_only,
@@ -377,6 +378,8 @@ def _open_one(
     stats.model_errors = 0
     if distance is None:
         estimate = result.estimated_distance_miles
+        # Model confidence is only a gate, not proof: malformed/out-of-range
+        # estimates are rejected by the parser and unknown locations never pass.
         if estimate is None or result.distance_confidence < 0.80:
             db.mark_rejected_detail(listing.item_id, "location_unknown", asking, None, utcnow())
             stats.filtered += 1
@@ -384,12 +387,13 @@ def _open_one(
             return
         distance = estimate
         db.cache_location_distance(seller_location, distance, utcnow())
-    if distance > cfg.max_distance_miles:
-        db.mark_rejected_detail(listing.item_id, "distance", asking, distance, utcnow())
-        stats.filtered += 1
-        return
-    if has_collection_only(focused) and distance > cfg.collection_only_max_miles:
-        db.mark_rejected_detail(listing.item_id, "collection_only", asking, distance, utcnow())
+    distance_reason = estimated_distance_reject_reason(
+        distance,
+        has_collection_only(focused),
+        cfg,
+    )
+    if distance_reason:
+        db.mark_rejected_detail(listing.item_id, distance_reason, asking, distance, utcnow())
         stats.filtered += 1
         return
     try:
