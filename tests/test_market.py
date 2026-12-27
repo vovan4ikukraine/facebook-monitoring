@@ -68,7 +68,7 @@ class MarketResearchTests(unittest.TestCase):
         )
         context = snapshot.context()
         self.assertIn("SOLD £305.00", context)
-        self.assertIn("ACTIVE", context)
+        self.assertIn("eBay UK active", context)
         self.assertIn("asking prices, not completed sales", context)
         self.assertIn("Back Market displayed new-price reference", context)
         self.assertTrue(snapshot.has_sold_evidence)
