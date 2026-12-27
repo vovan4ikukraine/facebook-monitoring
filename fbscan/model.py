@@ -163,7 +163,6 @@ def evaluate(
         images,
         system=SYSTEM_PROMPT,
         gemini_schema=_gemini_schema,
-        schema_name="listing_evaluation",
         max_tokens=1024,
         decoder=decode_evaluation,
     )
@@ -209,7 +208,6 @@ def decide(
         [],
         system=VERDICT_PROMPT,
         gemini_schema=_verdict_schema,
-        schema_name="take_verdict",
         max_tokens=256,
         decoder=decode_verdict,
     )
@@ -263,7 +261,6 @@ def _complete(
     *,
     system: str,
     gemini_schema,
-    schema_name: str,
     max_tokens: int,
 ) -> tuple[str, str]:
     try:
@@ -316,7 +313,6 @@ def _complete_validated(
     *,
     system: str,
     gemini_schema,
-    openai_schema: dict,
     schema_name: str,
     max_tokens: int,
     decoder,
@@ -338,8 +334,7 @@ def _complete_validated(
             images,
             system=system + retry_instruction,
             gemini_schema=gemini_schema,
-            schema_name=schema_name,
-            max_tokens=max_tokens,
+                max_tokens=max_tokens,
         )
         try:
             return decoder(raw, model)
