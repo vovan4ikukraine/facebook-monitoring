@@ -13,7 +13,7 @@ Sold prices and active asking prices are kept separate. Gemini receives the sour
 
 ### Free credentials
 
-Add these optional values to the local `.env` file. Never commit `.env`.
+Add these values to the local `.env` file. Never commit `.env`.
 
 - `SOLDCOMPS_API_KEY`: create a free key at [SoldComps.io](https://www.soldcomps.io). Its published free plan currently includes 2,000 credits/month. This is a third-party service, not eBay.
 - `EBAY_CLIENT_ID` and `EBAY_CLIENT_SECRET`: create an eBay developer application to enable current active listings through the official Browse API. These credentials are optional; without them, the active eBay price comparison is unavailable.
