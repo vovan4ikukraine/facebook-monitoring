@@ -1,6 +1,6 @@
 import unittest
 
-from fbscan.browser import _DETAIL_JS
+from fbscan.browser import _DETAIL_JS, _is_already_closed_error
 
 
 class ListingPhotoSelectorTests(unittest.TestCase):
@@ -12,6 +12,19 @@ class ListingPhotoSelectorTests(unittest.TestCase):
         self.assertIn("more from this seller", _DETAIL_JS)
         self.assertIn("img.closest('a[href*=\"/marketplace/item/\"]')", _DETAIL_JS)
         self.assertIn("img.naturalWidth", _DETAIL_JS)
+
+    def test_shutdown_recognizes_already_closed_playwright_driver(self):
+        self.assertTrue(
+            _is_already_closed_error(
+                Exception("Connection closed while reading from the driver")
+            )
+        )
+        self.assertTrue(
+            _is_already_closed_error(
+                Exception("BrowserContext.close: Target page, context or browser has been closed")
+            )
+        )
+        self.assertFalse(_is_already_closed_error(Exception("unexpected failure")))
 
 
 if __name__ == "__main__":
