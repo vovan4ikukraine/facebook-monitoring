@@ -14,6 +14,7 @@ from fbscan.market import (  # noqa: E402
     market_cache_key,
     sold_market_query,
 )
+from fbscan.messages import format_alert
 
 
 class MarketResearchTests(unittest.TestCase):
@@ -81,6 +82,20 @@ class MarketResearchTests(unittest.TestCase):
         restored = MarketSnapshot.from_dict(snapshot.to_dict())
         self.assertEqual(restored.sold_items[0].price_gbp, 305)
 
+    def test_alert_includes_cost_breakdown_and_seller_questions(self):
+        message = format_alert(
+            title="iPhone 15 Plus 128GB", asking=100, sell=180, net=50,
+            confidence=0.9, liquidity="high", distance=5, location="Cardiff",
+            risks=[], red_flags=[], offer=95, url="https://example.com", draft="Is it available?",
+            fee_rate=0.128, fee_fixed=0.30, fuel=3.0, max_buy=120,
+            seller_questions=["What is the battery health?", "Any faults?"]
+        )
+        self.assertIn("Net profit", message)
+        self.assertIn("Fees", message)
+        self.assertIn("Fuel", message)
+        self.assertIn("Max buy price", message)
+        self.assertIn("What is the battery health?", message)
+        self.assertIn("Any faults?", message)
     def test_invalid_or_non_positive_prices_are_ignored(self):
         self.assertEqual(_positive_number("12.50"), 12.5)
         self.assertIsNone(_positive_number("not a price"))
