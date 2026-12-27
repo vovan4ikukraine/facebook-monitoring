@@ -378,7 +378,7 @@ def _open_one(
 
     stats.model_errors = 0
     market: MarketSnapshot | None = None
-    if result.worth_flip and result.confidence >= cfg.min_confidence and result.estimated_sell_price_gbp > asking:
+    if result.worth_flip and result.confidence >= cfg.min_confidence:
         market = _cached_market_snapshot(db, cfg, title)
         if market.sold_count < cfg.market_min_sold_comps or market.sold_median is None:
             if cfg.market_required:
