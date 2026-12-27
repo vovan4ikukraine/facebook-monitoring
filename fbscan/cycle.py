@@ -35,7 +35,7 @@ from fbscan.model import (
     stored_verdict_reason,
 )
 from fbscan.photos import cleanup_photos, load_listing_photos, save_listing_photos, shrink_jpeg
-from fbscan.pricing import compute_money, implausible, post_filter_reason
+from fbscan.pricing import compute_money, post_filter_reason
 from fbscan.signals import interpret_page
 from fbscan.telegram import Telegram
 from fbscan.util import parse_iso, rand_seconds, utcnow
@@ -487,27 +487,6 @@ def _finish_evaluation(
         db.add_evaluation(item_id, result.model, result.raw_json, money.net, False, filter_reason, now)
         db.mark_ai(item_id, "ai_rejected", asking, distance, now, reject_reason=filter_reason)
         log.info("post-filter reject %s reason=%s net=%.2f", item_id, filter_reason, money.net)
-        return
-    if implausible(result.estimated_sell_price_gbp, asking, cfg.implausible_multiple):
-        now = utcnow()
-        db.add_evaluation(
-            item_id,
-            result.model,
-            result.raw_json,
-            money.net,
-            False,
-            "implausible_sell_price",
-            now,
-        )
-        db.mark_ai(
-            item_id,
-            "ai_rejected",
-            asking,
-            distance,
-            now,
-            reject_reason="implausible_sell_price",
-        )
-        log.info("implausible sell %s net=%.0f", item_id, money.net)
         return
     verdict = decide(
         cfg,
