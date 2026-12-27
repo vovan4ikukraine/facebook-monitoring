@@ -281,7 +281,15 @@ def _complete(
         )
     except PrimaryUnavailable as exc:
         if not cfg.openai_api_key:
+            logger.warning(
+                "Gemini unavailable and OpenAI fallback is not configured; fallback_model=%s",
+                cfg.fallback_model,
+            )
             raise ModelError(str(exc), model=cfg.primary_model) from exc
+        logger.warning(
+            "Gemini unavailable; switching to OpenAI fallback model=%s",
+            cfg.fallback_model,
+        )
         try:
             return _fallback(
                 cfg,
@@ -538,8 +546,11 @@ def _primary(
                 raise PrimaryUnavailable(str(exc)) from exc
             retry_after = _retry_after_seconds(exc)
             base_delay = (2, 5)[attempt]
-            delay = retry_after if retry_after is not None else base_delay + random.uniform(0, 1.5)
-            delay = min(max(delay, 0.5), 60.0)
+            delay = (
+                max(retry_after, 0.5)
+                if retry_after is not None
+                else base_delay + random.uniform(0, 1.5)
+            )
             logger.warning(
                 "Gemini transient error model=%s attempt=%d/3 error_type=%s retry_in_seconds=%.1f",
                 cfg.primary_model, attempt + 1, type(exc).__name__, delay,
@@ -576,6 +587,12 @@ def _fallback(
     from openai import OpenAI
 
     client = OpenAI(api_key=cfg.openai_api_key, timeout=60)
+    image_bytes = sum(len(blob) for blob in images)
+    logger.info(
+        "OpenAI fallback request start model=%s text_chars=%d system_chars=%d "
+        "images=%d image_bytes=%d max_output_tokens=%d",
+        cfg.fallback_model, len(text), len(system), len(images), image_bytes, max_tokens,
+    )
     content: list[dict] = [{"type": "text", "text": text}]
     for blob in images:
         encoded = base64.b64encode(blob).decode("ascii")
@@ -603,10 +620,19 @@ def _fallback(
             },
         )
     except Exception as exc:
+        logger.error(
+            "OpenAI fallback failed model=%s error_type=%s",
+            cfg.fallback_model, type(exc).__name__,
+        )
         raise ModelError(str(exc), model=cfg.fallback_model) from exc
     raw = (response.choices[0].message.content or "").strip()
     if not raw:
+        logger.warning("OpenAI fallback returned empty response model=%s", cfg.fallback_model)
         raise ModelError("empty fallback response", model=cfg.fallback_model)
+    logger.info(
+        "OpenAI fallback response received model=%s output_chars=%d",
+        cfg.fallback_model, len(raw),
+    )
     return raw, cfg.fallback_model
 
 
