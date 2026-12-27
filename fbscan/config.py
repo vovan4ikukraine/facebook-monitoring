@@ -68,13 +68,6 @@ class Config:
     telegram_token: str
     telegram_chat_id: str
     gemini_api_key: str
-    soldcomps_api_key: str
-    ebay_client_id: str
-    ebay_client_secret: str
-    market_cache_days: int
-    market_sold_limit: int
-    market_min_sold_comps: int
-    market_required: bool
 
     def with_newest_url(self, url: str) -> Config:
         return Config(**{**self.__dict__, "newest_url": url})
@@ -159,13 +152,6 @@ def load_config(root: Path) -> Config:
         telegram_token=os.environ.get("TELEGRAM_BOT_TOKEN", "").strip(),
         telegram_chat_id=os.environ.get("TELEGRAM_CHAT_ID", "").strip(),
         gemini_api_key=os.environ.get("GEMINI_API_KEY", "").strip(),
-        soldcomps_api_key=os.environ.get("SOLDCOMPS_API_KEY", "").strip(),
-        ebay_client_id=os.environ.get("EBAY_CLIENT_ID", "").strip(),
-        ebay_client_secret=os.environ.get("EBAY_CLIENT_SECRET", "").strip(),
-        market_cache_days=int(_req(raw, "market_cache_days")),
-        market_sold_limit=int(_req(raw, "market_sold_limit")),
-        market_min_sold_comps=int(_req(raw, "market_min_sold_comps")),
-        market_required=bool(_req(raw, "market_required")),
     )
 
 
@@ -177,10 +163,6 @@ def require_secrets(cfg: Config) -> None:
         missing.append("TELEGRAM_CHAT_ID")
     if not cfg.gemini_api_key:
         missing.append("GEMINI_API_KEY")
-    if cfg.market_required and not cfg.soldcomps_api_key:
-        missing.append("SOLDCOMPS_API_KEY (required when market_required is true)")
-    if cfg.market_required and not (cfg.ebay_client_id and cfg.ebay_client_secret):
-        missing.append("EBAY_CLIENT_ID and EBAY_CLIENT_SECRET (required for current eBay prices)")
     if missing:
         raise SystemExit("В .env не хватает: " + ", ".join(missing))
 
