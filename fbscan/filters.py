@@ -206,10 +206,11 @@ def card_reject_reason(card: Card, cfg: Config, stops: StopList) -> str | None:
         return "title_short"
     if stops.hit(title):
         return "stop_word"
-    if collection_reject(card.raw_text, card.distance_miles, cfg.collection_only_max_miles):
-        # A city label lets the detail-page model estimate distance before applying
-        # the strict collection-only radius. Unknown places remain rejected.
-        if card.distance_miles is not None or not extract_location(card.raw_text):
+    # An unknown-distance collection-only card is allowed to reach the detail
+    # page; it is not approved here. The detail filter still rejects it unless
+    # a seller location can be estimated and the result is within 15 miles.
+    if card.distance_miles is not None and has_collection_only(card.raw_text):
+        if card.distance_miles > cfg.collection_only_max_miles:
             return "collection_only"
     return None
 
