@@ -177,6 +177,8 @@ def require_secrets(cfg: Config) -> None:
         missing.append("TELEGRAM_CHAT_ID")
     if not cfg.gemini_api_key:
         missing.append("GEMINI_API_KEY")
+    if cfg.market_required and not cfg.soldcomps_api_key:
+        missing.append("SOLDCOMPS_API_KEY (required when market_required is true)")
     if missing:
         raise SystemExit("В .env не хватает: " + ", ".join(missing))
 
