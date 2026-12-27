@@ -394,7 +394,8 @@ def _open_one(
                 _model_failed(db, cfg, listing.item_id, listing.status, exc, stats)
                 return
 
-    if distance is None:        estimate = result.estimated_distance_miles
+    if distance is None:
+        estimate = result.estimated_distance_miles
         # Model confidence is only a gate, not proof: malformed/out-of-range
         # estimates are rejected by the parser and unknown locations never pass.
         if estimate is None or result.distance_confidence < 0.80:
@@ -428,6 +429,7 @@ def _open_one(
             old_price=listing.last_opened_price if plan.is_price_drop else None,
             url=listing.url,
             ledger=book,
+            market=market,
         )
     except ModelError as exc:
         _model_failed(db, cfg, listing.item_id, listing.status, exc, stats)
