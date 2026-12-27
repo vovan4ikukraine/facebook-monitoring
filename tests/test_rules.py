@@ -128,6 +128,21 @@ class FilterTests(unittest.TestCase):
             detail_reject_reason("Vintage brass lamp", "Good condition", None, 1, price, loaded, checker),
             "distance_unknown",
         )
+        self.assertIsNone(
+            detail_reject_reason(
+                "Vintage brass lamp", "Good condition", None, 1, price, loaded, checker,
+                allow_unknown_distance=True,
+            )
+        )
+        self.assertEqual(
+            detail_reject_reason(
+                "Vintage brass lamp", "Collection only", None, 1, price, loaded, checker,
+                allow_unknown_distance=True,
+            ),
+            None,
+        )
+        self.assertEqual(loaded.max_distance_miles, 22)
+        self.assertEqual(loaded.collection_only_max_miles, 15)
         self.assertEqual(
             detail_reject_reason("Vintage brass lamp", "for parts", 8, 1, price, loaded, checker),
             "stop_word",
