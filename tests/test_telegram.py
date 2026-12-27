@@ -26,6 +26,9 @@ class TelegramPersistenceTests(unittest.TestCase):
         self.assertEqual(handled, [7001])
         self.assertEqual(self.db.get_state("telegram_update_offset"), "7002")
 
+        # Reopen the same SQLite file to simulate a real process restart.
+        self.db.close()
+        self.db = Database(self.db_path)
         restarted = Telegram("token", "123", lambda *_: True, lambda: "", db=self.db)
         restarted._handle = lambda item: handled.append(item["update_id"])
         restarted._process_update(update)
