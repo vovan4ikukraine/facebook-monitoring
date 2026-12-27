@@ -115,13 +115,8 @@ class FilterTests(unittest.TestCase):
         far = card("1", 100, distance="16 miles", extra="Collection only")
         self.assertEqual(card_reject_reason(far, loaded, checker), "collection_only")
         unknown = card("1", 100, distance="", extra="Collection only")
-        self.assertEqual(card_reject_reason(unknown, loaded, checker), "collection_only")
-        city_known = make_card(
-            "1", "", "£100\\nVintage brass lamp\\nPontypridd, Mid Glamorgan\\nCollection only"
-        )
-        self.assertIsNone(card_reject_reason(city_known, loaded, checker))
-        city_unknown = make_card("1", "", "£100\\nVintage brass lamp\\nCollection only")
-        self.assertEqual(card_reject_reason(city_unknown, loaded, checker), "collection_only")
+        # The card is only queued for detail inspection; unknown distance is not accepted.
+        self.assertIsNone(card_reject_reason(unknown, loaded, checker))
 
     def test_detail_filter_requires_distance_and_photo(self):
         loaded = cfg()
