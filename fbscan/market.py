@@ -133,6 +133,8 @@ class MarketSnapshot:
             lines.append(
                 f"eBay сейчас: от £{self.ebay_active_min:.0f} · медиана £{self.ebay_active_median:.0f}"
             )
+            if self.ebay_active_items and self.ebay_active_items[0].url:
+                lines.append("Пример объявления: " + self.ebay_active_items[0].url)
         else:
             lines.append("eBay сейчас: нет данных")
         if self.backmarket_refurbished_min is not None:
@@ -140,6 +142,8 @@ class MarketSnapshot:
             if self.backmarket_new_reference is not None:
                 text += f" · new ref £{self.backmarket_new_reference:.0f}"
             lines.append(text)
+            if self.backmarket_items and self.backmarket_items[0].url:
+                lines.append("Back Market: " + self.backmarket_items[0].url)
         else:
             lines.append("Back Market: нет данных")
         lines.append("Sold data by SoldComps.io: https://www.soldcomps.io")
