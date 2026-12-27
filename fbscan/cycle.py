@@ -34,7 +34,7 @@ from fbscan.model import (
     stored_verdict_reason,
 )
 from fbscan.photos import cleanup_photos, load_listing_photos, save_listing_photos, shrink_jpeg
-from fbscan.pricing import compute_money, implausible
+from fbscan.pricing import compute_money, post_filter_reason
 from fbscan.signals import interpret_page
 from fbscan.telegram import Telegram
 from fbscan.util import parse_iso, rand_seconds, utcnow
@@ -376,6 +376,26 @@ def _open_one(
         return
 
     stats.model_errors = 0
+    if result.worth_flip and result.confidence >= cfg.min_confidence:
+        approximate_market_context = (
+            "SECOND-PASS REQUEST: Reassess this item independently as a UK reseller. "
+            "Estimate a realistic resale price from your general knowledge, not a live search. "
+            "Consider likely private-sale and eBay exit values, exact model and storage, condition, "
+            "battery health, accessories, warranty, demand and time-to-sell. State uncertainty clearly. "
+            "Do not claim to have checked current eBay listings, sold prices, or Back Market. "
+            "Do not invent comparable transactions, statistics, or URLs. Use a conservative estimate."
+        )
+        try:
+            result = evaluate(
+                cfg, title=title, asking=asking, distance=distance,
+                description=focused, images=blobs, ledger=book,
+                location=seller_location or "",
+                market_context=approximate_market_context,
+            )
+        except ModelError as exc:
+            _model_failed(db, cfg, listing.item_id, listing.status, exc, stats)
+            return
+
     if distance is None:
         estimate = result.estimated_distance_miles
         # Model confidence is only a gate, not proof: malformed/out-of-range
@@ -439,26 +459,15 @@ def _finish_evaluation(
         result.exit_channel,
         cfg,
     )
-    if implausible(result.estimated_sell_price_gbp, asking, cfg.implausible_multiple):
+    filter_reason = post_filter_reason(
+        worth_flip=result.worth_flip, sell=result.estimated_sell_price_gbp, asking=asking,
+        net=money.net, confidence=result.confidence, liquidity=result.liquidity, cfg=cfg,
+    )
+    if filter_reason:
         now = utcnow()
-        db.add_evaluation(
-            item_id,
-            result.model,
-            result.raw_json,
-            money.net,
-            False,
-            "implausible_sell_price",
-            now,
-        )
-        db.mark_ai(
-            item_id,
-            "ai_rejected",
-            asking,
-            distance,
-            now,
-            reject_reason="implausible_sell_price",
-        )
-        log.info("implausible sell %s net=%.0f", item_id, money.net)
+        db.add_evaluation(item_id, result.model, result.raw_json, money.net, False, filter_reason, now)
+        db.mark_ai(item_id, "ai_rejected", asking, distance, now, reject_reason=filter_reason)
+        log.info("post-filter reject %s reason=%s net=%.2f", item_id, filter_reason, money.net)
         return
     verdict = decide(
         cfg,
@@ -517,6 +526,12 @@ def _finish_evaluation(
         net=money.net,
         offer=money.offer,
         verdict=verdict.reason,
+        market_lines=["📊 Gemini market estimate: approximate only; no live price lookup."],
+        fee_rate=money.fee_rate,
+        fee_fixed=money.fee_fixed,
+        fuel=money.fuel,
+        max_buy=money.max_buy,
+        seller_questions=result.seller_questions,
     )
     message_id = tg.send_alert(text, blobs, item_id)
     if message_id is None:

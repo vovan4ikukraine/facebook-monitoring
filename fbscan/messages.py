@@ -22,6 +22,12 @@ def format_alert(
     draft: str,
     old_price: float | None = None,
     verdict: str | None = None,
+    market_lines: list[str] | None = None,
+    fee_rate: float = 0.0,
+    fee_fixed: float = 0.0,
+    fuel: float = 0.0,
+    max_buy: int | None = None,
+    seller_questions: list[str] | None = None,
 ) -> str:
     if old_price is not None and abs(old_price - asking) >= 0.01:
         head = f"🟢 FLIP CANDIDATE · {money(old_price)} → {money(asking)}"
@@ -32,18 +38,29 @@ def format_alert(
         lines.append(title.strip())
     lines.append("")
     lines.append(f"💰 {money(asking)} → est. sell {money(sell)}")
+    fee_cost = sell * fee_rate + fee_fixed
     lines.append(
-        f"📈 Profit ~{money(round(net))} | Conf {confidence:.2f} | Liquidity: {liquidity}"
+        f"📈 Net profit ~{money(round(net))} | Conf {confidence:.2f} | Liquidity: {liquidity}"
     )
+    lines.append(f"💸 Fees ~{money(fee_cost)} | Fuel ~{money(fuel)}")
+    if max_buy is not None:
+        lines.append(f"🧾 Max buy price: {money(max_buy)}")
     lines.append(f"📍 {miles_text(distance)} | {location}")
     if verdict:
         lines.append(f"Verdict: {verdict.strip()}")
+    if market_lines:
+        lines.append("")
+        lines.extend(str(line) for line in market_lines)
     lines.append("")
     risk_line = _risks(risks, red_flags)
     if risk_line:
         lines.append(f"Risks: {risk_line}")
     if offer is not None:
         lines.append(f"Offer up to: {money(offer)}")
+    if seller_questions:
+        lines.append("")
+        lines.append("Ask seller:")
+        lines.extend(f"• {question}" for question in seller_questions[:4])
     lines.append("")
     lines.append(f"🔗 {url}")
     lines.append("💬 Draft message:")
@@ -80,6 +97,12 @@ def alert_from_eval(
     net: float,
     offer: int | None,
     verdict: str | None = None,
+    market_lines: list[str] | None = None,
+    fee_rate: float = 0.0,
+    fee_fixed: float = 0.0,
+    fuel: float = 0.0,
+    max_buy: int | None = None,
+    seller_questions: list[str] | None = None,
 ) -> str:
     del channel
     draft = draft_message(asking, offer, cfg)
@@ -99,6 +122,12 @@ def alert_from_eval(
         draft=draft,
         old_price=old_price,
         verdict=verdict,
+        market_lines=market_lines,
+        fee_rate=fee_rate,
+        fee_fixed=fee_fixed,
+        fuel=fuel,
+        max_buy=max_buy,
+        seller_questions=seller_questions,
     )
 
 

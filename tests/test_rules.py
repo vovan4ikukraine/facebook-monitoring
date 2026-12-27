@@ -190,10 +190,12 @@ class MoneyTests(unittest.TestCase):
         self.assertAlmostEqual(local.fuel, 4.8)
         self.assertAlmostEqual(local.net, 60.2)
         self.assertIsNone(local.offer)
+        self.assertEqual(local.max_buy, 170)
 
         ebay = compute_money(210, 145, 8, "ebay", loaded)
         self.assertAlmostEqual(ebay.net, 33.02, places=2)
         self.assertEqual(ebay.offer, 140)
+        self.assertEqual(ebay.max_buy, 140)
         self.assertEqual(
             draft_message(145, ebay.offer, loaded),
             "Hi, is this still available? Would you take £140 if I can collect today?",
@@ -356,13 +358,14 @@ class ModelParseTests(unittest.TestCase):
         raw = """
         {"worth_flip": true, "estimated_sell_price_gbp": 210, "confidence": 0.8,
          "liquidity": "Medium", "exit_channel": "local", "category_guess": "lamp",
-         "reason": "clean", "risks": ["no box"], "red_flags": [],
+         "reason": "clean", "risks": ["no box"], "red_flags": [], "seller_questions": ["Is battery health shown?"],
          "estimated_distance_miles": 12.5, "distance_confidence": 0.9}
         """
         parsed = decode_evaluation(raw, "gemini-3.8-flash")
         self.assertTrue(parsed.worth_flip)
         self.assertEqual(parsed.liquidity, "medium")
         self.assertEqual(parsed.risks, ["no box"])
+        self.assertEqual(parsed.seller_questions, ["Is battery health shown?"])
         self.assertEqual(parsed.estimated_distance_miles, 12.5)
         self.assertEqual(parsed.distance_confidence, 0.9)
         with self.assertRaises(ModelError):

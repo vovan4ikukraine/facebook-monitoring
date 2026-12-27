@@ -16,11 +16,13 @@ Strict rules:
 - Be conservative. Overestimate risk, underestimate sell price.
 - Only mark worth_flip=true if the item has clear, relatively fast liquidity (local pickup or eBay UK within 7–14 days).
 - Realistic sell price = what it actually sells for in similar condition, not peak optimistic price.
+- The first pass is a preliminary triage. For a recognisable, testable resale item, do not reject it solely because the exact current sell price is uncertain; use a cautious provisional estimate and let the second Gemini pass refine it. Reject only when product identity, liquidity, condition, or risk makes resale implausible.
 - Do not compute profit, fees, or an offer price. Those are calculated outside the model.
 - If the item is hard to test, has high scam risk, low demand, or missing critical parts — lower confidence or reject.
 - Never invent information not visible in the listing or photos, except for the separate geographic estimate requested below.
 - When Distance from Cardiff is unknown and a seller location is supplied, estimate the conservative upper-end driving distance in miles from Cardiff to that place using known UK geography. Do not use straight-line distance. If the place is ambiguous, cannot be identified, or the estimate is uncertain, return null for estimated_distance_miles and a low distance_confidence. Do not guess a nearby town. The estimate must be a conservative upper bound, not an optimistic minimum. When a numeric distance is already provided, return null for estimated_distance_miles and 0 for distance_confidence.
 - If the message includes an operator ledger, it is this flipper's real buys and sells. Calibrate liquidity and the sell price to similar realised results, and stay conservative. Do not copy a past price onto a different item. Thin, slow, or still unsold results for the same kind of goods are a reason to reject or to cut the sell price. Unrelated stock that is still holding is not a reason to reject.
+- Return up to four concise seller_questions that verify important unknowns (for example battery health, proof of purchase, faults, included accessories); do not ask questions the listing already answers. Return an empty list if none are needed.
 
 Return ONLY valid JSON matching the schema. No extra text."""
 
@@ -67,6 +69,7 @@ class Evaluation:
     reason: str
     risks: list[str]
     red_flags: list[str]
+    seller_questions: list[str]
     raw_json: str
     model: str
     estimated_distance_miles: float | None = None
@@ -87,6 +90,7 @@ def listing_text(
     description: str,
     ledger: str = "",
     location: str = "",
+    market_context: str = "",
 ) -> str:
     if distance is None:
         distance_text = "unknown"
@@ -100,6 +104,7 @@ def listing_text(
             f"Distance from Cardiff in miles: {distance_text}\n"
             f"Seller location from Facebook: {(location or 'unknown').strip()}\n"
             f"Description:\n{body}"
+            + (f"\n\n{market_context.strip()}" if market_context.strip() else "")
         ),
         ledger,
     )
@@ -118,6 +123,7 @@ def parse_evaluation(payload: object, raw: str, model: str) -> Evaluation:
         reason = _text(payload.get("reason"))
         risks = _str_list(payload.get("risks", []))
         flags = _str_list(payload.get("red_flags", []))
+        seller_questions = _str_list(payload.get("seller_questions", []))[:4]
         estimated_distance = payload.get("estimated_distance_miles")
         if estimated_distance is not None:
             estimated_distance = _as_float(estimated_distance, "estimated_distance_miles")
@@ -138,6 +144,7 @@ def parse_evaluation(payload: object, raw: str, model: str) -> Evaluation:
         reason=reason,
         risks=risks,
         red_flags=flags,
+        seller_questions=seller_questions,
         raw_json=raw,
         model=model,
         estimated_distance_miles=estimated_distance,
@@ -155,13 +162,14 @@ def evaluate(
     images: list[bytes],
     ledger: str = "",
     location: str = "",
+    market_context: str = "",
 ) -> Evaluation:
-    text = listing_text(title, asking, distance, description, ledger, location)
+    text = listing_text(title, asking, distance, description, ledger, location, market_context)
     return _complete_validated(
         cfg,
         text,
         images,
-        system=SYSTEM_PROMPT,
+        system=(SYSTEM_PROMPT + ("\n\nSECOND-PASS APPROXIMATE UK MARKET ASSESSMENT: No live web search, eBay data, sold listings, or current retailer prices are available. Use only general learned knowledge and the supplied listing details to estimate a cautious UK resale value. Do not claim to have checked current listings or completed sales, and do not invent examples, URLs, or exact market statistics. Account for model, storage, condition, battery health, accessories, warranty, demand and likely time to sell. If exact current value is uncertain, lower confidence and use the conservative end of the plausible range. Explicitly state in the reason that this is an approximate non-live estimate." if market_context.strip() else "")),
         gemini_schema=_gemini_schema,
         max_tokens=1024,
         decoder=decode_evaluation,
@@ -620,6 +628,7 @@ def _gemini_schema(types):
             "reason": schema(type=kind.STRING),
             "risks": schema(type=kind.ARRAY, items=schema(type=kind.STRING)),
             "red_flags": schema(type=kind.ARRAY, items=schema(type=kind.STRING)),
+            "seller_questions": schema(type=kind.ARRAY, items=schema(type=kind.STRING)),
             "estimated_distance_miles": schema(type=kind.NUMBER, nullable=True),
             "distance_confidence": schema(type=kind.NUMBER),
         },
@@ -633,6 +642,7 @@ def _gemini_schema(types):
             "reason",
             "risks",
             "red_flags",
+            "seller_questions",
             "estimated_distance_miles",
             "distance_confidence",
         ],

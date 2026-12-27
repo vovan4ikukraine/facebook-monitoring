@@ -42,6 +42,7 @@ daily_report_time: "21:00"
 queue_warn_minutes: 30
 
 ebay_fee_rate: 0.128
+
 ebay_fee_fixed: 0.30
 fuel_per_mile: 0.30
 offer_no_haggle_ratio: 0.97
