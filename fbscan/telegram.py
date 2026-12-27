@@ -11,16 +11,20 @@ log = logging.getLogger("fbscan")
 
 
 class Telegram:
-    def __init__(self, token: str, chat_id: str, on_label, status_provider, on_text=None, on_taken=None):
+    def __init__(self, token: str, chat_id: str, on_label, status_provider, on_text=None, on_taken=None, db=None):
         self.token = token
         self.chat_id = str(chat_id)
         self._on_label = on_label
         self._status_provider = status_provider
         self._on_text = on_text
         self._on_taken = on_taken
+        self._db = db
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
-        self._offset = 0
+        try:
+            self._offset = max(0, int(db.get_state("telegram_update_offset", "0") or "0")) if db else 0
+        except (TypeError, ValueError):
+            self._offset = 0
 
     def start(self) -> None:
         try:
@@ -32,6 +36,11 @@ class Telegram:
 
     def stop(self) -> None:
         self._stop.set()
+        thread = self._thread
+        if thread is not None and thread is not threading.current_thread():
+            # getUpdates has a bounded HTTP timeout; join before the caller closes SQLite.
+            thread.join()
+        self._thread = None
 
     def send_text(self, text: str) -> bool:
         try:
@@ -96,11 +105,25 @@ class Telegram:
                 self._stop.wait(5)
                 continue
             for update in payload.get("result", []):
-                self._offset = int(update["update_id"]) + 1
-                try:
-                    self._handle(update)
-                except Exception:
-                    log.exception("telegram update")
+                self._process_update(update)
+
+    def _process_update(self, update: dict) -> None:
+        update_id = int(update.get("update_id", -1))
+        if update_id < 0:
+            return
+        if self._db is not None and not self._db.claim_telegram_update(update_id):
+            # Telegram may replay an update if the process stopped before polling again.
+            self._offset = max(self._offset, update_id + 1)
+            self._db.set_state("telegram_update_offset", str(self._offset))
+            return
+        try:
+            self._handle(update)
+        except Exception:
+            log.exception("telegram update")
+        finally:
+            self._offset = max(self._offset, update_id + 1)
+            if self._db is not None:
+                self._db.set_state("telegram_update_offset", str(self._offset))
 
     def _handle(self, update: dict) -> None:
         if "callback_query" in update:
