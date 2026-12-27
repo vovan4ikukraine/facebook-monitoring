@@ -87,6 +87,7 @@ def listing_text(
     description: str,
     ledger: str = "",
     location: str = "",
+    market_context: str = "",
 ) -> str:
     if distance is None:
         distance_text = "unknown"
@@ -155,8 +156,9 @@ def evaluate(
     images: list[bytes],
     ledger: str = "",
     location: str = "",
+    market_context: str = "",
 ) -> Evaluation:
-    text = listing_text(title, asking, distance, description, ledger, location)
+    text = listing_text(title, asking, distance, description, ledger, location, market_context)
     return _complete_validated(
         cfg,
         text,
