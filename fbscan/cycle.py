@@ -521,7 +521,7 @@ def _finish_evaluation(
         distance=distance,
         offer=money.offer,
         worth_flip=result.worth_flip,
-        assessment=result.reason,
+        assessment=result.reason + (("\\n\\n" + market.context()) if market is not None else ""),
         risks=result.risks,
         red_flags=result.red_flags,
         ledger=ledger,
