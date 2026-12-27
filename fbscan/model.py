@@ -101,6 +101,7 @@ def listing_text(
             f"Distance from Cardiff in miles: {distance_text}\n"
             f"Seller location from Facebook: {(location or 'unknown').strip()}\n"
             f"Description:\n{body}"
+            + (f"\n\n{market_context.strip()}" if market_context.strip() else "")
         ),
         ledger,
     )
