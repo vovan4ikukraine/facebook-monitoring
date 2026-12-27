@@ -106,6 +106,8 @@ class MarketSnapshot:
             )
         else:
             lines.append("Back Market new-price reference: unavailable.")
+        for item in self.backmarket_items[:3]:
+            lines.append(f"- BACK MARKET £{item.price_gbp:.2f} | {item.title[:130]} | {item.url}")
         if self.source_errors:
             lines.append("Source notes: " + "; ".join(self.source_errors[:5]))
         lines.extend([
@@ -209,9 +211,14 @@ def _request_json(url: str, *, headers: dict | None = None, data: bytes | None =
     return payload
 
 
+def sold_market_query(query: str) -> str:
+    """Avoid storage suffixes on numeric tokens; SoldComps matches numbers as whole tokens."""
+    return re.sub(r"\\b(\\d+)\\s*GB\\b", r"\\1", query, flags=re.I)
+
+
 def _fetch_sold(snapshot: MarketSnapshot, api_key: str, limit: int) -> None:
     params = urlencode({
-        "q": snapshot.query,
+        "q": sold_market_query(snapshot.query),
         "site": "EBAY_GB",
         "condition": "used",
         "days": 90,
