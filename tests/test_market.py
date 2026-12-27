@@ -12,6 +12,7 @@ from fbscan.market import (  # noqa: E402
     _positive_number,
     build_market_query,
     market_cache_key,
+    sold_market_query,
 )
 
 
@@ -21,6 +22,9 @@ class MarketResearchTests(unittest.TestCase):
         self.assertIn("iPhone 15 Plus 128GB", query)
         self.assertNotIn("excellent condition", query.casefold())
         self.assertNotIn("must go", query.casefold())
+
+    def test_sold_query_normalizes_storage_number_for_matching(self):
+        self.assertEqual(sold_market_query("iPhone 15 Plus 128GB"), "iPhone 15 Plus 128")
 
     def test_cache_key_is_stable_and_nonempty(self):
         self.assertEqual(
@@ -65,12 +69,14 @@ class MarketResearchTests(unittest.TestCase):
             ebay_active_median=360,
             backmarket_refurbished_min=389,
             backmarket_new_reference=799,
+            backmarket_items=[MarketItem("iPhone 15 Plus 128GB refurbished", 389, "refurbished", "", "https://backmarket.co.uk/item/1")],
         )
         context = snapshot.context()
         self.assertIn("SOLD £305.00", context)
         self.assertIn("eBay UK active", context)
         self.assertIn("asking prices, not completed sales", context)
         self.assertIn("Back Market displayed new-price reference", context)
+        self.assertIn("BACK MARKET £389.00", context)
         self.assertTrue(snapshot.has_sold_evidence)
         restored = MarketSnapshot.from_dict(snapshot.to_dict())
         self.assertEqual(restored.sold_items[0].price_gbp, 305)
