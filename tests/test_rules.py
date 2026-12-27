@@ -356,13 +356,14 @@ class ModelParseTests(unittest.TestCase):
         raw = """
         {"worth_flip": true, "estimated_sell_price_gbp": 210, "confidence": 0.8,
          "liquidity": "Medium", "exit_channel": "local", "category_guess": "lamp",
-         "reason": "clean", "risks": ["no box"], "red_flags": [],
+         "reason": "clean", "risks": ["no box"], "red_flags": [], "seller_questions": ["Is battery health shown?"],
          "estimated_distance_miles": 12.5, "distance_confidence": 0.9}
         """
         parsed = decode_evaluation(raw, "gemini-3.8-flash")
         self.assertTrue(parsed.worth_flip)
         self.assertEqual(parsed.liquidity, "medium")
         self.assertEqual(parsed.risks, ["no box"])
+        self.assertEqual(parsed.seller_questions, ["Is battery health shown?"])
         self.assertEqual(parsed.estimated_distance_miles, 12.5)
         self.assertEqual(parsed.distance_confidence, 0.9)
         with self.assertRaises(ModelError):
