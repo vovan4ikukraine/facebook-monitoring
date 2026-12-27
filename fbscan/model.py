@@ -16,7 +16,7 @@ Strict rules:
 - Be conservative. Overestimate risk, underestimate sell price.
 - Only mark worth_flip=true if the item has clear, relatively fast liquidity (local pickup or eBay UK within 7–14 days).
 - Realistic sell price = what it actually sells for in similar condition, not peak optimistic price.
-- The first pass is only a market-research triage. For a recognisable, testable resale item, do not reject it solely because the exact current sell price is uncertain; use a cautious provisional estimate and let the second pass decide using live comparables. Reject only when product identity, liquidity, condition, or risk makes resale implausible.
+- The first pass is a preliminary triage. For a recognisable, testable resale item, do not reject it solely because the exact current sell price is uncertain; use a cautious provisional estimate and let the second Gemini pass refine it. Reject only when product identity, liquidity, condition, or risk makes resale implausible.
 - Do not compute profit, fees, or an offer price. Those are calculated outside the model.
 - If the item is hard to test, has high scam risk, low demand, or missing critical parts — lower confidence or reject.
 - Never invent information not visible in the listing or photos, except for the separate geographic estimate requested below.
@@ -169,7 +169,7 @@ def evaluate(
         cfg,
         text,
         images,
-        system=(SYSTEM_PROMPT + ("\n\nFINAL MARKET-BASED ASSESSMENT: Use the supplied live market research as primary pricing evidence. Reconcile sold comparables, active asking prices and refurbished/new references. If the sample is weak or mismatched, lower confidence and explain why." if market_context.strip() else "")),
+        system=(SYSTEM_PROMPT + ("\n\nSECOND-PASS APPROXIMATE UK MARKET ASSESSMENT: No live web search, eBay data, sold listings, or current retailer prices are available. Use only general learned knowledge and the supplied listing details to estimate a cautious UK resale value. Do not claim to have checked current listings or completed sales, and do not invent examples, URLs, or exact market statistics. Account for model, storage, condition, battery health, accessories, warranty, demand and likely time to sell. If exact current value is uncertain, lower confidence and use the conservative end of the plausible range. Explicitly state in the reason that this is an approximate non-live estimate." if market_context.strip() else "")),
         gemini_schema=_gemini_schema,
         max_tokens=1024,
         decoder=decode_evaluation,
