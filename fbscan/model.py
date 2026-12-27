@@ -316,39 +316,61 @@ def _complete_validated(
     max_tokens: int,
     decoder,
 ):
-    """Generate and validate once; retry a malformed/schema-invalid answer once."""
-    last_error: ModelError | None = None
-    for attempt in range(2):
-        retry_instruction = ""
-        if attempt:
-            retry_instruction = (
-                "\n\nFORMAT CORRECTION: Your previous response failed JSON/schema "
-                "validation. Re-evaluate the same input and return one complete JSON "
-                "object matching every required field and type in the supplied schema. "
-                "Do not include Markdown fences, comments, or any text outside the JSON."
-            )
-        raw, model = _complete(
-            cfg,
-            text,
-            images,
-            system=system + retry_instruction,
-            gemini_schema=gemini_schema,
-                max_tokens=max_tokens,
+    """Run primary first; use the full same request on fallback if primary fails validation."""
+    correction = (
+        "\n\nFORMAT CORRECTION: Your previous response failed JSON/schema "
+        "validation. Re-evaluate the same input and return one complete JSON "
+        "object matching every required field and type in the supplied schema. "
+        "Do not include Markdown fences, comments, or any text outside the JSON."
+    )
+
+    raw, model = _complete(
+        cfg,
+        text,
+        images,
+        system=system,
+        gemini_schema=gemini_schema,
+        max_tokens=max_tokens,
+    )
+    try:
+        return decoder(raw, model)
+    except ModelError as primary_error:
+        if not cfg.fallback_model.startswith("gemini-") or cfg.fallback_model == model:
+            raise
+
+        logger.warning(
+            "Model response failed JSON/schema validation model=%s; "
+            "immediately retrying the same request with Gemini fallback=%s "
+            "(images=%d, image_bytes=%d)",
+            model,
+            cfg.fallback_model,
+            len(images),
+            sum(len(blob) for blob in images),
         )
         try:
-            return decoder(raw, model)
-        except ModelError as exc:
-            last_error = exc
-            if attempt == 0:
-                logger.warning(
-                    "Model response failed JSON/schema validation model=%s; "
-                    "retrying once with same input (images=%d, image_bytes=%d)",
-                    model, len(images), sum(len(blob) for blob in images),
-                )
-                continue
-            raise
-    assert last_error is not None
-    raise last_error
+            fallback_raw, fallback_model = _primary(
+                cfg,
+                text,
+                images,
+                system=system + correction,
+                schema_fn=gemini_schema,
+                max_tokens=max_tokens,
+                model=cfg.fallback_model,
+            )
+            return decoder(fallback_raw, fallback_model)
+        except (PrimaryUnavailable, ModelError) as fallback_error:
+            logger.error(
+                "Gemini fallback failed after primary validation error "
+                "primary_model=%s fallback_model=%s error_type=%s",
+                model,
+                cfg.fallback_model,
+                type(fallback_error).__name__,
+            )
+            raise ModelError(
+                f"Primary response invalid ({primary_error}); "
+                f"Gemini fallback failed ({fallback_error})",
+                model=cfg.fallback_model,
+            ) from fallback_error
 
 
 def _extract_json_object(text: str) -> str | None:
@@ -562,7 +584,7 @@ def _primary(
             "Gemini returned empty response model=%s total_elapsed_seconds=%.2f",
             model_name, time.monotonic() - started,
         )
-        raise ModelError("empty model response", model=model_name)
+        raise PrimaryUnavailable(f"{model_name} returned an empty response")
     logger.info(
         "Gemini response received model=%s output_chars=%d total_elapsed_seconds=%.2f",
         model_name, len(raw), time.monotonic() - started,
