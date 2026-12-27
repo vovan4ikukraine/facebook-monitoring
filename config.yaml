@@ -43,11 +43,6 @@ queue_warn_minutes: 30
 
 ebay_fee_rate: 0.128
 
-# Market research uses a free SoldComps quota and cached results.
-market_required: true
-market_cache_days: 7
-market_sold_limit: 8
-market_min_sold_comps: 3
 ebay_fee_fixed: 0.30
 fuel_per_mile: 0.30
 offer_no_haggle_ratio: 0.97
