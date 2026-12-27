@@ -16,6 +16,7 @@ Strict rules:
 - Be conservative. Overestimate risk, underestimate sell price.
 - Only mark worth_flip=true if the item has clear, relatively fast liquidity (local pickup or eBay UK within 7–14 days).
 - Realistic sell price = what it actually sells for in similar condition, not peak optimistic price.
+- The first pass is only a market-research triage. For a recognisable, testable resale item, do not reject it solely because the exact current sell price is uncertain; use a cautious provisional estimate and let the second pass decide using live comparables. Reject only when product identity, liquidity, condition, or risk makes resale implausible.
 - Do not compute profit, fees, or an offer price. Those are calculated outside the model.
 - If the item is hard to test, has high scam risk, low demand, or missing critical parts — lower confidence or reject.
 - Never invent information not visible in the listing or photos, except for the separate geographic estimate requested below.
