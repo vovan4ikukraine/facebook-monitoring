@@ -21,6 +21,7 @@ Strict rules:
 - Never invent information not visible in the listing or photos, except for the separate geographic estimate requested below.
 - When Distance from Cardiff is unknown and a seller location is supplied, estimate the conservative upper-end driving distance in miles from Cardiff to that place using known UK geography. Do not use straight-line distance. If the place is ambiguous, cannot be identified, or the estimate is uncertain, return null for estimated_distance_miles and a low distance_confidence. Do not guess a nearby town. The estimate must be a conservative upper bound, not an optimistic minimum. When a numeric distance is already provided, return null for estimated_distance_miles and 0 for distance_confidence.
 - If the message includes an operator ledger, it is this flipper's real buys and sells. Calibrate liquidity and the sell price to similar realised results, and stay conservative. Do not copy a past price onto a different item. Thin, slow, or still unsold results for the same kind of goods are a reason to reject or to cut the sell price. Unrelated stock that is still holding is not a reason to reject.
+- Return up to four concise seller_questions that verify important unknowns (for example battery health, proof of purchase, faults, included accessories); do not ask questions the listing already answers. Return an empty list if none are needed.
 
 Return ONLY valid JSON matching the schema. No extra text."""
 
