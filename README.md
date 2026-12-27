@@ -2,16 +2,15 @@
 
 Python scanner for Facebook Marketplace listings with conservative UK flip evaluation.
 
-## Market research
+## Market estimate
 
-Potential flip candidates can be checked against:
-- eBay UK sold comparables through [SoldComps.io](https://www.soldcomps.io) (third-party provider; free plan currently advertises 2,000 credits/month).
-- Current eBay UK asking prices through the official eBay Browse API.
-- Public Back Market UK product pages for refurbished prices and, where exposed by the page, the displayed new-price reference.
+Gemini performs a second, more detailed assessment of promising listings using the original photos, description, asking price, and the model's general knowledge of UK resale values. No SoldComps, eBay Developer API, Back Market scraper, or other market-data credentials are required.
 
-Sold prices and active asking prices are kept separate. Gemini receives the sourced market context together with the original listing photos and description, then reassesses the realistic resale price and risks. Programmatic profit, confidence, liquidity and implausible-price gates still apply before Telegram delivery. Listings without enough sold-price evidence or at least one current eBay listing are not sent when `market_required: true`.
+**Important:** this is an approximate AI estimate, not a live search. Gemini cannot verify today's eBay sold prices or current listings in this mode. It must label uncertain estimates conservatively, reduce confidence when the exact model/storage/condition is unclear, and never invent completed-sale examples. Programmatic profit, confidence, liquidity and implausible-price gates still apply before Telegram delivery.
 
-### Free credentials
+The second Gemini assessment uses the configured Gemini API models and consumes an additional model request for each promising candidate. Free-tier quotas and rate limits still apply.
+
+## Free credentials
 
 Add these values to the local `.env` file. Never commit `.env`.
 
