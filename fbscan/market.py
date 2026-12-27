@@ -229,7 +229,9 @@ def _fetch_sold(snapshot: MarketSnapshot, api_key: str, limit: int) -> None:
         headers={"Authorization": f"Bearer {api_key}"},
     )
     stats = payload.get("stats") or {}
-    snapshot.sold_count = int(payload.get("count") or 0)
+    total_count = int(payload.get("count") or 0)
+    excluded = int(stats.get("excluded") or 0)
+    snapshot.sold_count = max(0, total_count - excluded)
     if stats.get("currency") == "GBP":
         snapshot.sold_median = _positive_number(stats.get("median"))
         snapshot.sold_p25 = _positive_number(stats.get("p25"))
@@ -237,7 +239,7 @@ def _fetch_sold(snapshot: MarketSnapshot, api_key: str, limit: int) -> None:
     else:
         snapshot.source_errors.append("eBay sold API did not return GBP statistics")
     for raw in payload.get("items") or []:
-        if not isinstance(raw, dict):
+        if not isinstance(raw, dict) or not _is_comparable_sold_item(raw):
             continue
         price = _positive_number((raw.get("sold_price") or {}).get("value"))
         currency = (raw.get("sold_price") or {}).get("currency")
@@ -251,6 +253,13 @@ def _fetch_sold(snapshot: MarketSnapshot, api_key: str, limit: int) -> None:
             url=str(raw.get("url") or ""),
         ))
 
+
+def _is_comparable_sold_item(item: dict) -> bool:
+    if item.get("flags"):
+        return False
+    if item.get("best_offer_accepted") and not item.get("best_offer_price_known"):
+        return False
+    return True
 
 def _ebay_access_token(client_id: str, client_secret: str) -> str:
     credentials = base64.b64encode(f"{client_id}:{client_secret}".encode()).decode()
