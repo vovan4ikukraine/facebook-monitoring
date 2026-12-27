@@ -27,6 +27,13 @@ _DIST_LT_RE = re.compile(
 )
 _BADGE_LINE = re.compile(r"^(?:pending|sold|sale pending)$", re.IGNORECASE)
 _COLLECTION_RE = re.compile(r"\bcollection\s+only\b", re.IGNORECASE)
+
+_LOCATION_LABEL_RE = re.compile(
+    r"(?:listed\s+(?:in|here)|located\s+in|approx(?:imate)?\s+location|location|"
+    r"размещено\s+(?:здесь|в)|местоположение(?:\s+указано\s+приблизительно)?)"
+    r"\s*[:·-]?\s*(.*)$",
+    re.IGNORECASE,
+)
 _NOISE_LINE = re.compile(
     r"^(?:just listed|listed today|cardiff|free|pending|sold|sale pending)$",
     re.IGNORECASE,
@@ -126,6 +133,22 @@ def read_distance(text: str) -> float | None:
     return _to_miles(float(match.group(1)), match.group(2))
 
 
+def extract_location(text: str) -> str | None:
+    """Extract a seller-place label from Facebook's listing details."""
+    lines = normalize(text).splitlines()
+    for index, line in enumerate(lines):
+        match = _LOCATION_LABEL_RE.search(line.strip())
+        if not match:
+            continue
+        value = match.group(1).strip(" \t:·-.,")
+        if not value and index + 1 < len(lines):
+            value = lines[index + 1].strip(" \t:·-.,")
+        value = re.sub(r"\s+", " ", value).strip()
+        if value and len(value) <= 120:
+            return value
+    return None
+
+
 def has_badge(text: str) -> bool:
     for line in normalize(text).splitlines():
         if _BADGE_LINE.match(line.strip(" ·•-|")):
@@ -196,6 +219,8 @@ def detail_reject_reason(
     price: PriceRead,
     cfg: Config,
     stops: StopList,
+    *,
+    allow_unknown_distance: bool = False,
 ) -> str | None:
     if not price.ok or price.value is None:
         return price.reason or "price_unparsed"
@@ -204,9 +229,12 @@ def detail_reject_reason(
     blob = f"{title}\n{body}"
     if stops.hit(blob):
         return "stop_word"
-    if collection_reject(blob, distance, cfg.collection_only_max_miles):
-        return "collection_only"
-    if distance is None:
+    if has_collection_only(blob):
+        if distance is None and not allow_unknown_distance:
+            return "collection_only"
+        if distance is not None and distance > cfg.collection_only_max_miles:
+            return "collection_only"
+    if distance is None and not allow_unknown_distance:
         return "distance_unknown"
     if distance > cfg.max_distance_miles:
         return "distance"
