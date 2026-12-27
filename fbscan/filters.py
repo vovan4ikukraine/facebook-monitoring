@@ -11,11 +11,6 @@ _PRICE_RE = re.compile(
     r"(?:£|\bgbp\b)[^\S\n]*(\d{1,3}(?:[, ]\d{3})+|\d+(?:\.\d{1,2})?)",
     re.IGNORECASE,
 )
-_PRICE_RANGE_RE = re.compile(
-    r"(?:£|\\bgbp\\b)\\s*\\d[\\d,]*(?:\\.\\d{1,2})?\\s*(?:-|–|—|to)\\s*"
-    r"(?:£|\\bgbp\\b)?\\s*\\d[\\d,]*(?:\\.\\d{1,2})?",
-    re.IGNORECASE,
-)
 _FREE_RE = re.compile(r"\bfree\b", re.IGNORECASE)
 _POA_RE = re.compile(
     r"\b(?:price on request|price on application|\bpoa\b|ask for price|contact for price)\b",
@@ -110,8 +105,6 @@ def read_price(text: str) -> PriceRead:
     text = normalize(text)
     if _POA_RE.search(text):
         return PriceRead(None, "price_poa")
-    if _PRICE_RANGE_RE.search(text):
-        return PriceRead(None, "price_range")
     if _FREE_RE.search(text):
         return PriceRead(None, "price_free")
     values: list[float] = []
@@ -165,6 +158,23 @@ def has_badge(text: str) -> bool:
 
 def has_collection_only(text: str) -> bool:
     return _COLLECTION_RE.search(normalize(text)) is not None
+
+
+def estimated_distance_reject_reason(
+    distance: float | None,
+    collection_only: bool,
+    cfg: Config,
+) -> str | None:
+    """Apply the hard distance limits after an estimate; unknown is never accepted."""
+    if distance is None:
+        return "location_unknown"
+    if distance < 0:
+        return "location_unknown"
+    if distance > cfg.max_distance_miles:
+        return "distance"
+    if collection_only and distance > cfg.collection_only_max_miles:
+        return "collection_only"
+    return None
 
 
 def extract_title(text: str) -> str:
@@ -247,7 +257,7 @@ def detail_reject_reason(
             return "collection_only"
     if distance is None and not allow_unknown_distance:
         return "distance_unknown"
-    if distance is not None and distance > cfg.max_distance_miles:
+    if distance > cfg.max_distance_miles:
         return "distance"
     if photo_count < 1:
         return "no_photo"
