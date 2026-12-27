@@ -23,6 +23,11 @@ def format_alert(
     old_price: float | None = None,
     verdict: str | None = None,
     market_lines: list[str] | None = None,
+    fee_rate: float = 0.0,
+    fee_fixed: float = 0.0,
+    fuel: float = 0.0,
+    max_buy: int | None = None,
+    seller_questions: list[str] | None = None,
 ) -> str:
     if old_price is not None and abs(old_price - asking) >= 0.01:
         head = f"🟢 FLIP CANDIDATE · {money(old_price)} → {money(asking)}"
@@ -85,6 +90,11 @@ def alert_from_eval(
     offer: int | None,
     verdict: str | None = None,
     market_lines: list[str] | None = None,
+    fee_rate: float = 0.0,
+    fee_fixed: float = 0.0,
+    fuel: float = 0.0,
+    max_buy: int | None = None,
+    seller_questions: list[str] | None = None,
 ) -> str:
     del channel
     draft = draft_message(asking, offer, cfg)
@@ -105,6 +115,11 @@ def alert_from_eval(
         old_price=old_price,
         verdict=verdict,
         market_lines=market_lines,
+        fee_rate=fee_rate,
+        fee_fixed=fee_fixed,
+        fuel=fuel,
+        max_buy=max_buy,
+        seller_questions=seller_questions,
     )
 
 
