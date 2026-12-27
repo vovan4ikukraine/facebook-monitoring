@@ -382,7 +382,7 @@ class ModelParseTests(unittest.TestCase):
         with patch("fbscan.model._complete", side_effect=lambda *a, **k: next(responses)) as complete:
             verdict = _complete_validated(
                 cfg(), "input", [], system="prompt", gemini_schema=lambda _types: None,
-                openai_schema={}, schema_name="test", max_tokens=100, decoder=decode_verdict,
+                max_tokens=100, decoder=decode_verdict,
             )
         self.assertTrue(verdict.take)
         self.assertEqual(complete.call_count, 2)

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import base64
 import json
 import logging
 import math
@@ -164,8 +163,6 @@ def evaluate(
         images,
         system=SYSTEM_PROMPT,
         gemini_schema=_gemini_schema,
-        openai_schema=_OPENAI_SCHEMA,
-        schema_name="listing_evaluation",
         max_tokens=1024,
         decoder=decode_evaluation,
     )
@@ -211,8 +208,6 @@ def decide(
         [],
         system=VERDICT_PROMPT,
         gemini_schema=_verdict_schema,
-        openai_schema=_VERDICT_OPENAI_SCHEMA,
-        schema_name="take_verdict",
         max_tokens=256,
         decoder=decode_verdict,
     )
@@ -266,8 +261,6 @@ def _complete(
     *,
     system: str,
     gemini_schema,
-    openai_schema: dict,
-    schema_name: str,
     max_tokens: int,
 ) -> tuple[str, str]:
     try:
@@ -280,30 +273,37 @@ def _complete(
             max_tokens=max_tokens,
         )
     except PrimaryUnavailable as exc:
-        if not cfg.openai_api_key:
+        if cfg.fallback_model.startswith("gemini-"):
             logger.warning(
-                "Gemini unavailable and OpenAI fallback is not configured; fallback_model=%s",
+                "Primary Gemini unavailable; switching to Gemini fallback model=%s",
                 cfg.fallback_model,
             )
-            raise ModelError(str(exc), model=cfg.primary_model) from exc
-        logger.warning(
-            "Gemini unavailable; switching to OpenAI fallback model=%s",
-            cfg.fallback_model,
-        )
-        try:
-            return _fallback(
-                cfg,
-                text,
-                images,
-                system=system,
-                schema=openai_schema,
-                schema_name=schema_name,
+            try:
+                return _primary(
+                    cfg,
+                    text,
+                    images,
+                    system=system,
+                    schema_fn=gemini_schema,
                 max_tokens=max_tokens,
-            )
-        except ModelError:
-            raise
-        except Exception as fallback_exc:
-            raise ModelError(str(fallback_exc), model=cfg.fallback_model) from fallback_exc
+                    model=cfg.fallback_model,
+                )
+            except PrimaryUnavailable as fallback_exc:
+                logger.error(
+                    "Gemini fallback unavailable model=%s error_type=%s",
+                    cfg.fallback_model, type(fallback_exc).__name__,
+                )
+                raise ModelError(
+                    f"Primary Gemini unavailable ({exc}); Gemini fallback unavailable ({fallback_exc})",
+                    model=cfg.fallback_model,
+                ) from fallback_exc
+        logger.error(
+            "Primary and Gemini fallback unavailable; no other provider is configured"
+        )
+        raise ModelError(
+            f"Primary Gemini unavailable ({exc}); Gemini fallback unavailable",
+            model=cfg.fallback_model,
+        ) from exc
 
 
 def _complete_validated(
@@ -313,8 +313,6 @@ def _complete_validated(
     *,
     system: str,
     gemini_schema,
-    openai_schema: dict,
-    schema_name: str,
     max_tokens: int,
     decoder,
 ):
@@ -335,9 +333,7 @@ def _complete_validated(
             images,
             system=system + retry_instruction,
             gemini_schema=gemini_schema,
-            openai_schema=openai_schema,
-            schema_name=schema_name,
-            max_tokens=max_tokens,
+                max_tokens=max_tokens,
         )
         try:
             return decoder(raw, model)
@@ -494,9 +490,11 @@ def _primary(
     system: str,
     schema_fn,
     max_tokens: int,
+    model: str | None = None,
 ) -> tuple[str, str]:
-    if cfg.primary_model in RETIRED_MODELS:
-        raise PrimaryUnavailable(f"{cfg.primary_model} is retired")
+    model_name = model or cfg.primary_model
+    if model_name in RETIRED_MODELS:
+        raise PrimaryUnavailable(f"{model_name} is retired")
     try:
         from google import genai
         from google.genai import types
@@ -516,7 +514,7 @@ def _primary(
     logger.info(
         "Gemini request start model=%s text_chars=%d system_chars=%d "
         "images=%d image_bytes=%d max_output_tokens=%d",
-        cfg.primary_model, len(text), len(system), len(images), image_bytes, max_tokens,
+        model_name, len(text), len(system), len(images), image_bytes, max_tokens,
     )
     response = None
     started = time.monotonic()
@@ -524,13 +522,13 @@ def _primary(
         attempt_started = time.monotonic()
         try:
             response = client.models.generate_content(
-                model=cfg.primary_model,
+                model=model_name,
                 contents=parts,
                 config=request_config,
             )
             logger.info(
                 "Gemini request success model=%s attempt=%d elapsed_seconds=%.2f",
-                cfg.primary_model, attempt + 1, time.monotonic() - attempt_started,
+                model_name, attempt + 1, time.monotonic() - attempt_started,
             )
             break
         except ModelError:
@@ -540,7 +538,7 @@ def _primary(
                 logger.error(
                     "Gemini request failed model=%s attempt=%d elapsed_seconds=%.2f "
                     "total_elapsed_seconds=%.2f error_type=%s",
-                    cfg.primary_model, attempt + 1, time.monotonic() - attempt_started,
+                    model_name, attempt + 1, time.monotonic() - attempt_started,
                     time.monotonic() - started, type(exc).__name__,
                 )
                 raise PrimaryUnavailable(str(exc)) from exc
@@ -553,7 +551,7 @@ def _primary(
             )
             logger.warning(
                 "Gemini transient error model=%s attempt=%d/3 error_type=%s retry_in_seconds=%.1f",
-                cfg.primary_model, attempt + 1, type(exc).__name__, delay,
+                model_name, attempt + 1, type(exc).__name__, delay,
             )
             time.sleep(delay)
     if response is None:
@@ -562,78 +560,14 @@ def _primary(
     if not raw:
         logger.warning(
             "Gemini returned empty response model=%s total_elapsed_seconds=%.2f",
-            cfg.primary_model, time.monotonic() - started,
+            model_name, time.monotonic() - started,
         )
-        raise ModelError("empty model response", model=cfg.primary_model)
+        raise ModelError("empty model response", model=model_name)
     logger.info(
         "Gemini response received model=%s output_chars=%d total_elapsed_seconds=%.2f",
-        cfg.primary_model, len(raw), time.monotonic() - started,
+        model_name, len(raw), time.monotonic() - started,
     )
-    return raw, cfg.primary_model
-
-
-def _fallback(
-    cfg: Config,
-    text: str,
-    images: list[bytes],
-    *,
-    system: str,
-    schema: dict,
-    schema_name: str,
-    max_tokens: int,
-) -> tuple[str, str]:
-    if cfg.fallback_model in RETIRED_MODELS:
-        raise ModelError("retired fallback model", model=cfg.fallback_model)
-    from openai import OpenAI
-
-    client = OpenAI(api_key=cfg.openai_api_key, timeout=60)
-    image_bytes = sum(len(blob) for blob in images)
-    logger.info(
-        "OpenAI fallback request start model=%s text_chars=%d system_chars=%d "
-        "images=%d image_bytes=%d max_output_tokens=%d",
-        cfg.fallback_model, len(text), len(system), len(images), image_bytes, max_tokens,
-    )
-    content: list[dict] = [{"type": "text", "text": text}]
-    for blob in images:
-        encoded = base64.b64encode(blob).decode("ascii")
-        content.append(
-            {
-                "type": "image_url",
-                "image_url": {"url": f"data:image/jpeg;base64,{encoded}"},
-            }
-        )
-    try:
-        response = client.chat.completions.create(
-            model=cfg.fallback_model,
-            max_tokens=max_tokens,
-            messages=[
-                {"role": "system", "content": system},
-                {"role": "user", "content": content},
-            ],
-            response_format={
-                "type": "json_schema",
-                "json_schema": {
-                    "name": schema_name,
-                    "strict": True,
-                    "schema": schema,
-                },
-            },
-        )
-    except Exception as exc:
-        logger.error(
-            "OpenAI fallback failed model=%s error_type=%s",
-            cfg.fallback_model, type(exc).__name__,
-        )
-        raise ModelError(str(exc), model=cfg.fallback_model) from exc
-    raw = (response.choices[0].message.content or "").strip()
-    if not raw:
-        logger.warning("OpenAI fallback returned empty response model=%s", cfg.fallback_model)
-        raise ModelError("empty fallback response", model=cfg.fallback_model)
-    logger.info(
-        "OpenAI fallback response received model=%s output_chars=%d",
-        cfg.fallback_model, len(raw),
-    )
-    return raw, cfg.fallback_model
+    return raw, model_name
 
 
 def _verdict_schema(types):
@@ -682,48 +616,6 @@ def _gemini_schema(types):
         ],
     )
 
-
-_VERDICT_OPENAI_SCHEMA = {
-    "type": "object",
-    "additionalProperties": False,
-    "properties": {
-        "take": {"type": "boolean"},
-        "reason": {"type": "string"},
-    },
-    "required": ["take", "reason"],
-}
-
-
-_OPENAI_SCHEMA = {
-    "type": "object",
-    "additionalProperties": False,
-    "properties": {
-        "worth_flip": {"type": "boolean"},
-        "estimated_sell_price_gbp": {"type": "number"},
-        "confidence": {"type": "number"},
-        "liquidity": {"type": "string", "enum": ["high", "medium", "low"]},
-        "exit_channel": {"type": "string", "enum": ["local", "ebay", "either"]},
-        "category_guess": {"type": "string"},
-        "reason": {"type": "string"},
-        "risks": {"type": "array", "items": {"type": "string"}},
-        "red_flags": {"type": "array", "items": {"type": "string"}},
-        "estimated_distance_miles": {"type": ["number", "null"]},
-        "distance_confidence": {"type": "number"},
-    },
-    "required": [
-        "worth_flip",
-        "estimated_sell_price_gbp",
-        "confidence",
-        "liquidity",
-        "exit_channel",
-        "category_guess",
-        "reason",
-        "risks",
-        "red_flags",
-        "estimated_distance_miles",
-        "distance_confidence",
-    ],
-}
 
 
 def _as_bool(value: object, name: str = "worth_flip") -> bool:
