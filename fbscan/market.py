@@ -213,9 +213,12 @@ def _fetch_sold(snapshot: MarketSnapshot, api_key: str, limit: int) -> None:
     )
     stats = payload.get("stats") or {}
     snapshot.sold_count = int(payload.get("count") or 0)
-    snapshot.sold_median = _positive_number(stats.get("median"))
-    snapshot.sold_p25 = _positive_number(stats.get("p25"))
-    snapshot.sold_p75 = _positive_number(stats.get("p75"))
+    if stats.get("currency") == "GBP":
+        snapshot.sold_median = _positive_number(stats.get("median"))
+        snapshot.sold_p25 = _positive_number(stats.get("p25"))
+        snapshot.sold_p75 = _positive_number(stats.get("p75"))
+    else:
+        snapshot.source_errors.append("eBay sold API did not return GBP statistics")
     for raw in payload.get("items") or []:
         if not isinstance(raw, dict):
             continue
@@ -295,6 +298,8 @@ def _fetch_backmarket(snapshot: MarketSnapshot) -> None:
     with urlopen(request, timeout=12) as response:
         html = response.read(3_000_000).decode("utf-8", errors="replace")
     products = _jsonld_products(html)
+    visible_text = re.sub(r"<(script|style)\\b[^>]*>.*?</\\1>", " ", html, flags=re.I | re.S)
+    visible_text = " ".join(unescape(re.sub(r"<[^>]+>", " ", visible_text)).split())
     query_terms = {word.casefold() for word in snapshot.query.split() if len(word) > 1}
     refurbished: list[float] = []
     new_refs: list[float] = []
@@ -326,6 +331,14 @@ def _fetch_backmarket(snapshot: MarketSnapshot) -> None:
             new_refs.append(price)
         else:
             refurbished.append(price)
+        position = visible_text.casefold().find(name.casefold())
+        if position >= 0:
+            excerpt = visible_text[position:position + 500]
+            match = re.search(r"new\\s+versus\\s+£\\s*([0-9,]+(?:\\.[0-9]{2})?)", excerpt, flags=re.I)
+            if match:
+                reference = _positive_number(match.group(1).replace(",", ""))
+                if reference is not None:
+                    new_refs.append(reference)
     if refurbished:
         snapshot.backmarket_refurbished_min = min(refurbished)
     if new_refs:
