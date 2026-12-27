@@ -23,6 +23,7 @@ from fbscan.filters import (
     read_price,
 )
 from fbscan.ledger import ledger_for_model
+from fbscan.market import MarketSnapshot, fetch_market_snapshot, market_cache_key
 from fbscan.messages import STOP_TEXT, alert_from_eval
 from fbscan.model import (
     Evaluation,
@@ -34,7 +35,7 @@ from fbscan.model import (
     stored_verdict_reason,
 )
 from fbscan.photos import cleanup_photos, load_listing_photos, save_listing_photos, shrink_jpeg
-from fbscan.pricing import compute_money, implausible
+from fbscan.pricing import compute_money, implausible, post_filter_reason
 from fbscan.signals import interpret_page
 from fbscan.telegram import Telegram
 from fbscan.util import parse_iso, rand_seconds, utcnow
@@ -376,8 +377,24 @@ def _open_one(
         return
 
     stats.model_errors = 0
-    if distance is None:
-        estimate = result.estimated_distance_miles
+    market: MarketSnapshot | None = None
+    if result.worth_flip and result.confidence >= cfg.min_confidence and result.estimated_sell_price_gbp > asking:
+        market = _cached_market_snapshot(db, cfg, title)
+        if market.sold_count < cfg.market_min_sold_comps or market.sold_median is None:
+            if cfg.market_required:
+                now = utcnow()
+                db.add_evaluation(listing.item_id, result.model, result.raw_json, None, False, "market_data_unavailable", now)
+                db.mark_ai(listing.item_id, "ai_rejected", asking, distance, now, reject_reason="market_data_unavailable")
+                log.info("market research reject %s sold_count=%s errors=%s", listing.item_id, market.sold_count, market.source_errors)
+                return
+        else:
+            try:
+                result = evaluate(cfg, title=title, asking=asking, distance=distance, description=focused, images=blobs, ledger=book, location=seller_location or "", market_context=market.context())
+            except ModelError as exc:
+                _model_failed(db, cfg, listing.item_id, listing.status, exc, stats)
+                return
+
+    if distance is None:        estimate = result.estimated_distance_miles
         # Model confidence is only a gate, not proof: malformed/out-of-range
         # estimates are rejected by the parser and unknown locations never pass.
         if estimate is None or result.distance_confidence < 0.80:
@@ -416,6 +433,25 @@ def _open_one(
         _model_failed(db, cfg, listing.item_id, listing.status, exc, stats)
 
 
+def _cached_market_snapshot(db: Database, cfg: Config, title: str) -> MarketSnapshot:
+    import json
+    import time
+
+    key = market_cache_key(title)
+    cached = db.get_state(key)
+    if cached:
+        try:
+            snapshot = MarketSnapshot.from_dict(json.loads(cached))
+            if time.time() - snapshot.fetched_at < cfg.market_cache_days * 86400:
+                log.info("market cache hit query=%s sold=%s", snapshot.query, snapshot.sold_count)
+                return snapshot
+        except (TypeError, ValueError, KeyError):
+            log.warning("invalid market cache entry key=%s", key)
+    snapshot = fetch_market_snapshot(cfg, title)
+    db.set_state(key, json.dumps(snapshot.to_dict(), ensure_ascii=False))
+    log.info("market lookup query=%s sold=%s median=%s active=%s backmarket=%s", snapshot.query, snapshot.sold_count, snapshot.sold_median, snapshot.ebay_active_count, snapshot.backmarket_refurbished_min)
+    return snapshot
+
 def _finish_evaluation(
     db: Database,
     tg: Telegram,
@@ -431,6 +467,7 @@ def _finish_evaluation(
     old_price: float | None,
     url: str,
     ledger: str,
+    market: MarketSnapshot | None = None,
 ) -> None:
     money = compute_money(
         result.estimated_sell_price_gbp,
@@ -439,6 +476,16 @@ def _finish_evaluation(
         result.exit_channel,
         cfg,
     )
+    filter_reason = post_filter_reason(
+        worth_flip=result.worth_flip, sell=result.estimated_sell_price_gbp, asking=asking,
+        net=money.net, confidence=result.confidence, liquidity=result.liquidity, cfg=cfg,
+    )
+    if filter_reason:
+        now = utcnow()
+        db.add_evaluation(item_id, result.model, result.raw_json, money.net, False, filter_reason, now)
+        db.mark_ai(item_id, "ai_rejected", asking, distance, now, reject_reason=filter_reason)
+        log.info("post-filter reject %s reason=%s net=%.2f", item_id, filter_reason, money.net)
+        return
     if implausible(result.estimated_sell_price_gbp, asking, cfg.implausible_multiple):
         now = utcnow()
         db.add_evaluation(
@@ -517,6 +564,7 @@ def _finish_evaluation(
         net=money.net,
         offer=money.offer,
         verdict=verdict.reason,
+        market_lines=market.alert_lines() if market is not None else None,
     )
     message_id = tg.send_alert(text, blobs, item_id)
     if message_id is None:
