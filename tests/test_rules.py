@@ -374,18 +374,31 @@ class ModelParseTests(unittest.TestCase):
         payload = _load_json('Result: {"take": false, "reason": "no"} End.', "gemini")
         self.assertEqual(payload, {"take": False, "reason": "no"})
 
-    def test_invalid_or_schema_mismatched_response_is_retried_once(self):
-        responses = iter([
-            ('{"take": "yes", "reason": "bad type"}', "gemini"),
-            ('{"take": true, "reason": "valid"}', "gemini"),
-        ])
-        with patch("fbscan.model._complete", side_effect=lambda *a, **k: next(responses)) as complete:
+    def test_invalid_or_schema_mismatched_response_uses_gemini_fallback(self):
+        primary_response = ('{"take": "yes", "reason": "bad type"}', "gemini-3.8-flash")
+        fallback_response = ('{"take": true, "reason": "valid"}', "gemini-3.5-flash-lite")
+        image = b"test-image-bytes"
+
+        with (
+            patch("fbscan.model._complete", return_value=primary_response) as complete,
+            patch("fbscan.model._primary", return_value=fallback_response) as fallback,
+        ):
             verdict = _complete_validated(
-                cfg(), "input", [], system="prompt", gemini_schema=lambda _types: None,
+                cfg(), "input", [image], system="prompt",
+                gemini_schema=lambda _types: None,
                 max_tokens=100, decoder=decode_verdict,
             )
+
         self.assertTrue(verdict.take)
-        self.assertEqual(complete.call_count, 2)
+        complete.assert_called_once()
+        fallback.assert_called_once()
+        args, kwargs = fallback.call_args
+        self.assertEqual(args[1], "input")
+        self.assertEqual(args[2], [image])
+        self.assertIn("prompt", kwargs["system"])
+        self.assertIn("FORMAT CORRECTION", kwargs["system"])
+        self.assertEqual(kwargs["model"], "gemini-3.5-flash-lite")
+        self.assertEqual(kwargs["max_tokens"], 100)
 
     def test_retryable_provider_errors(self):
         self.assertTrue(_is_transient_provider_error(RuntimeError("503 UNAVAILABLE high demand")))
