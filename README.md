@@ -19,6 +19,6 @@ Add these optional values to the local `.env` file. Never commit `.env`.
 - `EBAY_CLIENT_ID` and `EBAY_CLIENT_SECRET`: create an eBay developer application to enable current active listings through the official Browse API. These credentials are optional; without them, the active eBay price comparison is unavailable.
 - Back Market lookup uses its public UK search page and may be unavailable if the page changes or blocks automated requests.
 
-Market results are cached in the existing SQLite state table for the configured number of days. The default sold lookup returns at most 8 sales per query to limit free-credit use. Failed or missing source data is not invented.
+Market results are cached in the existing SQLite state table for the configured number of days. Successful sold-price results use the configured cache lifetime; failed or empty results are retried after 15 minutes. The default sold lookup returns at most 8 sales per query to limit free-credit use. Failed requests or missing source data are not invented.
 
 Google Search Grounding is not used, so this feature does not require Google Cloud billing.
