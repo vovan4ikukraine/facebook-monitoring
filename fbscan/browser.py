@@ -14,6 +14,20 @@ from fbscan.signals import PageView
 
 log = logging.getLogger("fbscan")
 
+
+def _is_already_closed_error(exc: BaseException) -> bool:
+    message = str(exc).lower()
+    return any(
+        marker in message
+        for marker in (
+            "targetclosederror",
+            "target page, context or browser has been closed",
+            "browsercontext.close: target page",
+            "connection closed while reading from the driver",
+            "connection closed",
+        )
+    )
+
 _HEADER_JS = """
 (label) => {
   const bits = [];
@@ -300,8 +314,11 @@ class Browser:
                 self._close_debug_chrome()
             elif self._context is not None:
                 self._context.close()
-        except Exception:
-            log.exception("close chrome")
+        except Exception as exc:
+            if _is_already_closed_error(exc):
+                log.info("Chrome was already closed before Playwright cleanup")
+            else:
+                log.exception("close chrome")
         if self._chrome_proc is not None and self._chrome_proc.poll() is None:
             self._chrome_proc.terminate()
             try:
@@ -311,8 +328,11 @@ class Browser:
         try:
             if self._playwright is not None:
                 self._playwright.stop()
-        except Exception:
-            log.exception("stop playwright")
+        except Exception as exc:
+            if _is_already_closed_error(exc):
+                log.info("Playwright driver was already closed during shutdown")
+            else:
+                log.exception("stop playwright")
         self._cdp_browser = None
         self._chrome_proc = None
         self._debug_port = None
