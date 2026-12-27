@@ -10,7 +10,7 @@ class ListingPhotoSelectorTests(unittest.TestCase):
         self.assertIn("suggested for you", _DETAIL_JS)
         self.assertIn("related items", _DETAIL_JS)
         self.assertIn("more from this seller", _DETAIL_JS)
-        self.assertIn("node.closest('a[href*=\"/marketplace/item/\"]')", _DETAIL_JS)
+        self.assertIn("img.closest('a[href*=\"/marketplace/item/\"]')", _DETAIL_JS)
         self.assertIn("img.naturalWidth", _DETAIL_JS)
 
 
