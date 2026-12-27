@@ -4,6 +4,7 @@ import base64
 import json
 import math
 import re
+import time
 from dataclasses import dataclass
 
 from fbscan.config import RETIRED_MODELS, Config
@@ -426,6 +427,34 @@ def _verdict_text(
     )
 
 
+def _is_transient_provider_error(exc: Exception) -> bool:
+    """Recognize temporary provider overload/rate/transient server failures."""
+    code = getattr(exc, "code", None) or getattr(exc, "status_code", None)
+    if code is not None:
+        try:
+            if int(code) in {408, 429, 500, 502, 503, 504}:
+                return True
+        except (TypeError, ValueError):
+            pass
+    message = str(exc).lower()
+    return any(
+        token in message
+        for token in (
+            " 408 ",
+            " 429 ",
+            " 500 ",
+            " 502 ",
+            " 503 ",
+            " 504 ",
+            "unavailable",
+            "resource_exhausted",
+            "too many requests",
+            "temporarily",
+            "high demand",
+        )
+    )
+
+
 def _primary(
     cfg: Config,
     text: str,
@@ -443,24 +472,33 @@ def _primary(
     except ImportError as exc:
         raise PrimaryUnavailable("google-genai is not installed") from exc
     client = genai.Client(api_key=cfg.gemini_api_key)
-    try:
-        parts = [types.Part.from_text(text=text)]
-        for blob in images:
-            parts.append(types.Part.from_bytes(data=blob, mime_type="image/jpeg"))
-        response = client.models.generate_content(
-            model=cfg.primary_model,
-            contents=parts,
-            config=types.GenerateContentConfig(
-                system_instruction=system,
-                response_mime_type="application/json",
-                response_schema=schema_fn(types),
-                max_output_tokens=max_tokens,
-            ),
-        )
-    except ModelError:
-        raise
-    except Exception as exc:
-        raise PrimaryUnavailable(str(exc)) from exc
+    parts = [types.Part.from_text(text=text)]
+    for blob in images:
+        parts.append(types.Part.from_bytes(data=blob, mime_type="image/jpeg"))
+    request_config = types.GenerateContentConfig(
+        system_instruction=system,
+        response_mime_type="application/json",
+        response_schema=schema_fn(types),
+        max_output_tokens=max_tokens,
+    )
+    response = None
+    for attempt, delay in enumerate((0, 2, 5)):
+        try:
+            response = client.models.generate_content(
+                model=cfg.primary_model,
+                contents=parts,
+                config=request_config,
+            )
+            break
+        except ModelError:
+            raise
+        except Exception as exc:
+            if not _is_transient_provider_error(exc) or attempt == 2:
+                raise PrimaryUnavailable(str(exc)) from exc
+            if delay:
+                time.sleep(delay)
+    if response is None:
+        raise PrimaryUnavailable("Gemini returned no response")
     raw = (getattr(response, "text", None) or "").strip()
     if not raw:
         raise ModelError("empty model response", model=cfg.primary_model)
