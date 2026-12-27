@@ -190,10 +190,12 @@ class MoneyTests(unittest.TestCase):
         self.assertAlmostEqual(local.fuel, 4.8)
         self.assertAlmostEqual(local.net, 60.2)
         self.assertIsNone(local.offer)
+        self.assertEqual(local.max_buy, 170)
 
         ebay = compute_money(210, 145, 8, "ebay", loaded)
         self.assertAlmostEqual(ebay.net, 33.02, places=2)
         self.assertEqual(ebay.offer, 140)
+        self.assertEqual(ebay.max_buy, 140)
         self.assertEqual(
             draft_message(145, ebay.offer, loaded),
             "Hi, is this still available? Would you take £140 if I can collect today?",
