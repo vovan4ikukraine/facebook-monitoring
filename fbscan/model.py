@@ -152,7 +152,7 @@ def evaluate(
     location: str = "",
 ) -> Evaluation:
     text = listing_text(title, asking, distance, description, ledger, location)
-    raw, model = _complete(
+    return _complete_validated(
         cfg,
         text,
         images,
@@ -161,8 +161,8 @@ def evaluate(
         openai_schema=_OPENAI_SCHEMA,
         schema_name="listing_evaluation",
         max_tokens=1024,
+        decoder=decode_evaluation,
     )
-    return decode_evaluation(raw, model)
 
 
 def decide(
@@ -199,7 +199,7 @@ def decide(
         red_flags=red_flags,
         ledger=ledger,
     )
-    raw, model = _complete(
+    return _complete_validated(
         cfg,
         text,
         [],
@@ -208,8 +208,8 @@ def decide(
         openai_schema=_VERDICT_OPENAI_SCHEMA,
         schema_name="take_verdict",
         max_tokens=256,
+        decoder=decode_verdict,
     )
-    return decode_verdict(raw, model)
 
 
 def decode_evaluation(raw: str, model: str) -> Evaluation:
@@ -292,12 +292,99 @@ def _complete(
             raise ModelError(str(fallback_exc), model=cfg.fallback_model) from fallback_exc
 
 
+def _complete_validated(
+    cfg: Config,
+    text: str,
+    images: list[bytes],
+    *,
+    system: str,
+    gemini_schema,
+    openai_schema: dict,
+    schema_name: str,
+    max_tokens: int,
+    decoder,
+):
+    """Generate and validate once; retry a malformed/schema-invalid answer once."""
+    last_error: ModelError | None = None
+    for attempt in range(2):
+        retry_instruction = ""
+        if attempt:
+            retry_instruction = (
+                "\n\nFORMAT CORRECTION: Your previous response failed JSON/schema "
+                "validation. Re-evaluate the same input and return one complete JSON "
+                "object matching every required field and type in the supplied schema. "
+                "Do not include Markdown fences, comments, or any text outside the JSON."
+            )
+        raw, model = _complete(
+            cfg,
+            text,
+            images,
+            system=system + retry_instruction,
+            gemini_schema=gemini_schema,
+            openai_schema=openai_schema,
+            schema_name=schema_name,
+            max_tokens=max_tokens,
+        )
+        try:
+            return decoder(raw, model)
+        except ModelError as exc:
+            last_error = exc
+            if attempt == 0:
+                continue
+            raise
+    assert last_error is not None
+    raise last_error
+
+
+def _extract_json_object(text: str) -> str | None:
+    """Return the first complete JSON object, respecting quoted braces."""
+    start = text.find("{")
+    if start < 0:
+        return None
+    depth = 0
+    in_string = False
+    escaped = False
+    for index in range(start, len(text)):
+        char = text[index]
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+            continue
+        if char == '"':
+            in_string = True
+        elif char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth == 0:
+                return text[start:index + 1]
+    return None
+
+
 def _load_json(raw: str, model: str) -> object:
-    cleaned = _FENCE_RE.sub("", raw).strip()
+    cleaned = (raw or "").lstrip("\ufeff").strip()
+    fence = chr(96) * 3
+    if cleaned.startswith(fence):
+        lines = cleaned.splitlines()
+        if lines and lines[0].strip().lower() in {fence, fence + "json"}:
+            lines = lines[1:]
+        if lines and lines[-1].strip() == fence:
+            lines = lines[:-1]
+        cleaned = "\n".join(lines).strip()
     try:
         return json.loads(cleaned)
-    except json.JSONDecodeError as exc:
-        raise ModelError("invalid JSON", raw=raw, model=model) from exc
+    except json.JSONDecodeError as first_error:
+        candidate = _extract_json_object(cleaned)
+        if candidate is not None and candidate != cleaned:
+            try:
+                return json.loads(candidate)
+            except json.JSONDecodeError:
+                pass
+        raise ModelError("invalid JSON", raw=raw, model=model) from first_error
 
 
 def _verdict_text(
