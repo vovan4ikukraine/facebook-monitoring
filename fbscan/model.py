@@ -67,6 +67,7 @@ class Evaluation:
     reason: str
     risks: list[str]
     red_flags: list[str]
+    seller_questions: list[str]
     raw_json: str
     model: str
     estimated_distance_miles: float | None = None
@@ -120,6 +121,7 @@ def parse_evaluation(payload: object, raw: str, model: str) -> Evaluation:
         reason = _text(payload.get("reason"))
         risks = _str_list(payload.get("risks", []))
         flags = _str_list(payload.get("red_flags", []))
+        seller_questions = _str_list(payload.get("seller_questions", []))[:4]
         estimated_distance = payload.get("estimated_distance_miles")
         if estimated_distance is not None:
             estimated_distance = _as_float(estimated_distance, "estimated_distance_miles")
@@ -140,6 +142,7 @@ def parse_evaluation(payload: object, raw: str, model: str) -> Evaluation:
         reason=reason,
         risks=risks,
         red_flags=flags,
+        seller_questions=seller_questions,
         raw_json=raw,
         model=model,
         estimated_distance_miles=estimated_distance,
@@ -623,6 +626,7 @@ def _gemini_schema(types):
             "reason": schema(type=kind.STRING),
             "risks": schema(type=kind.ARRAY, items=schema(type=kind.STRING)),
             "red_flags": schema(type=kind.ARRAY, items=schema(type=kind.STRING)),
+            "seller_questions": schema(type=kind.ARRAY, items=schema(type=kind.STRING)),
             "estimated_distance_miles": schema(type=kind.NUMBER, nullable=True),
             "distance_confidence": schema(type=kind.NUMBER),
         },
@@ -636,6 +640,7 @@ def _gemini_schema(types):
             "reason",
             "risks",
             "red_flags",
+            "seller_questions",
             "estimated_distance_miles",
             "distance_confidence",
         ],
