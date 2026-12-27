@@ -9,6 +9,7 @@ from fbscan.market import (  # noqa: E402
     MarketItem,
     MarketSnapshot,
     _jsonld_products,
+    _is_comparable_sold_item,
     _positive_number,
     build_market_query,
     market_cache_key,
@@ -82,6 +83,11 @@ class MarketResearchTests(unittest.TestCase):
         restored = MarketSnapshot.from_dict(snapshot.to_dict())
         self.assertEqual(restored.sold_items[0].price_gbp, 305)
 
+    def test_sold_samples_exclude_flagged_and_hidden_best_offer_prices(self):
+        self.assertTrue(_is_comparable_sold_item({"flags": [], "best_offer_accepted": True, "best_offer_price_known": True}))
+        self.assertFalse(_is_comparable_sold_item({"flags": ["for_parts"]}))
+        self.assertFalse(_is_comparable_sold_item({"flags": [], "best_offer_accepted": True, "best_offer_price_known": False}))
+        self.assertTrue(_is_comparable_sold_item({"flags": []}))
     def test_alert_includes_cost_breakdown_and_seller_questions(self):
         message = format_alert(
             title="iPhone 15 Plus 128GB", asking=100, sell=180, net=50,
