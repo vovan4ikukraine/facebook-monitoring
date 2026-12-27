@@ -13,6 +13,7 @@ from fbscan.filters import (  # noqa: E402
     StopList,
     card_reject_reason,
     detail_reject_reason,
+    extract_location,
     focus_listing_text,
     make_card,
     price_drop_reopen,
@@ -64,7 +65,12 @@ class FilterTests(unittest.TestCase):
         self.assertAlmostEqual(read_distance("10 km"), 10 * 0.621371)
         self.assertAlmostEqual(read_distance("less than 1 mile"), 0.9)
 
-    def test_unlocked_is_not_locked(self):
+    def test_unlocked_is_not_locked(self):    def test_extract_facebook_location(self):
+        self.assertEqual(extract_location("Listed here: Pontypridd, Mid Glamorgan"), "Pontypridd, Mid Glamorgan")
+        self.assertEqual(extract_location("Размещено здесь: Pontypridd, Mid Glamorgan"), "Pontypridd, Mid Glamorgan")
+        self.assertIsNone(extract_location("Good condition\nCollection only"))
+
+
         words = stops()
         self.assertIsNone(words.hit("Factory unlocked phone"))
         self.assertIsNotNone(words.hit("iPhone locked"))
@@ -325,12 +331,15 @@ class ModelParseTests(unittest.TestCase):
         raw = """
         {"worth_flip": true, "estimated_sell_price_gbp": 210, "confidence": 0.8,
          "liquidity": "Medium", "exit_channel": "local", "category_guess": "lamp",
-         "reason": "clean", "risks": ["no box"], "red_flags": []}
+         "reason": "clean", "risks": ["no box"], "red_flags": [],
+         "estimated_distance_miles": 12.5, "distance_confidence": 0.9}
         """
         parsed = decode_evaluation(raw, "gemini-3.8-flash")
         self.assertTrue(parsed.worth_flip)
         self.assertEqual(parsed.liquidity, "medium")
         self.assertEqual(parsed.risks, ["no box"])
+        self.assertEqual(parsed.estimated_distance_miles, 12.5)
+        self.assertEqual(parsed.distance_confidence, 0.9)
         with self.assertRaises(ModelError):
             decode_evaluation("not json", "gemini-3.8-flash")
 
@@ -362,7 +371,12 @@ class DatabaseTests(unittest.TestCase):
         self.db.close()
         self.tmp.cleanup()
 
-    def test_queue_order_price_drop_and_labels(self):
+    def test_queue_order_price_drop_and_labels(self):    def test_location_distance_cache(self):
+        self.assertIsNone(self.db.get_location_distance("Pontypridd, Mid Glamorgan"))
+        self.db.cache_location_distance("Pontypridd, Mid Glamorgan", 17.4, self.t0)
+        self.assertAlmostEqual(self.db.get_location_distance("  PONTYPRIDD,   MID GLAMORGAN "), 17.4)
+
+
         self.assertTrue(self.db.needs_setup())
         self.db.upsert_sighting(card("1", 100), None, self.t0)
         self.db.upsert_sighting(card("2", 120), None, self.t0 + timedelta(minutes=1))
