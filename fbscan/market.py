@@ -162,7 +162,7 @@ def fetch_market_snapshot(cfg: Config, title: str) -> MarketSnapshot:
 
     if cfg.soldcomps_api_key:
         try:
-            _fetch_sold(snapshot, cfg.soldcomps_api_key)
+            _fetch_sold(snapshot, cfg.soldcomps_api_key, cfg.market_sold_limit)
         except Exception as exc:
             log.warning("SoldComps lookup failed: %s", type(exc).__name__)
             snapshot.source_errors.append(f"eBay sold lookup failed ({type(exc).__name__})")
@@ -199,13 +199,13 @@ def _request_json(url: str, *, headers: dict | None = None, data: bytes | None =
     return payload
 
 
-def _fetch_sold(snapshot: MarketSnapshot, api_key: str) -> None:
+def _fetch_sold(snapshot: MarketSnapshot, api_key: str, limit: int) -> None:
     params = urlencode({
         "q": snapshot.query,
         "site": "EBAY_GB",
         "condition": "used",
         "days": 90,
-        "limit": 8,
+        "limit": max(1, min(20, int(limit))),
     })
     payload = _request_json(
         f"{SOLDCOMPS_URL}?{params}",
@@ -311,7 +311,7 @@ def _fetch_backmarket(snapshot: MarketSnapshot) -> None:
             offers = offers[0] if offers else {}
         if not isinstance(offers, dict):
             continue
-        price = _positive_number(offers.get("price"))
+        price = _positive_number(offers.get("price") or offers.get("lowPrice"))
         if price is None:
             continue
         condition = str(offers.get("itemCondition") or product.get("itemCondition") or "").casefold()
