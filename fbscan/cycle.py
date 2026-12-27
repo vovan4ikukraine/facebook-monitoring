@@ -548,6 +548,11 @@ def _finish_evaluation(
         offer=money.offer,
         verdict=verdict.reason,
         market_lines=market.alert_lines() if market is not None else None,
+        fee_rate=money.fee_rate,
+        fee_fixed=money.fee_fixed,
+        fuel=money.fuel,
+        max_buy=money.max_buy,
+        seller_questions=result.seller_questions,
     )
     message_id = tg.send_alert(text, blobs, item_id)
     if message_id is None:
