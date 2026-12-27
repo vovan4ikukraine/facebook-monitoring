@@ -100,14 +100,33 @@ _SCROLL_JS = """
 _DETAIL_JS = """
 () => {
   const main = document.querySelector('[role="main"]') || document.body;
-  const titleEl = main.querySelector('h1');
+  const dialogs = Array.from(main.querySelectorAll('[role="dialog"]'));
+  const dialog = dialogs.find(node => node.querySelector('h1')) || null;
+  const root = dialog || main;
+  const titleEl = root.querySelector('h1');
   const title = titleEl ? (titleEl.innerText || '').trim() : '';
-  const text = (main.innerText || '').slice(0, 8000);
+  const text = (root.innerText || '').slice(0, 8000);
   const images = [];
   const seen = new Set();
-  for (const img of main.querySelectorAll('img')) {
+  const relatedRe = /today's picks|suggested for you|related items|more from this seller|you may also like|sponsored/i;
+  const excluded = (img) => {
+    if (img.closest('[role="complementary"], [aria-label*="Suggested"], [aria-label*="Related"]')) return true;
+    let node = img.parentElement;
+    while (node && node !== root) {
+      const label = [
+        node.getAttribute('aria-label') || '',
+        node.getAttribute('data-pagelet') || '',
+        (node.innerText || '').slice(0, 500)
+      ].join(' ');
+      if (relatedRe.test(label)) return true;
+      node = node.parentElement;
+    }
+    return false;
+  };
+  for (const img of root.querySelectorAll('img')) {
     const src = img.currentSrc || img.src || '';
-    if (!src || seen.has(src)) continue;
+    if (!src || seen.has(src) || excluded(img)) continue;
+    if (img.closest('a[href*="/marketplace/item/"]')) continue;
     const w = img.naturalWidth || 0;
     const h = img.naturalHeight || 0;
     if (w < 200 || h < 200) continue;
