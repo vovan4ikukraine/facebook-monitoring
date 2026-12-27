@@ -444,7 +444,8 @@ def _cached_market_snapshot(db: Database, cfg: Config, title: str) -> MarketSnap
     if cached:
         try:
             snapshot = MarketSnapshot.from_dict(json.loads(cached))
-            if time.time() - snapshot.fetched_at < cfg.market_cache_days * 86400:
+            cache_ttl = cfg.market_cache_days * 86400 if snapshot.has_sold_evidence else 900
+            if time.time() - snapshot.fetched_at < cache_ttl:
                 log.info("market cache hit query=%s sold=%s", snapshot.query, snapshot.sold_count)
                 return snapshot
         except (TypeError, ValueError, KeyError):
@@ -500,7 +501,7 @@ def _finish_evaluation(
         distance=distance,
         offer=money.offer,
         worth_flip=result.worth_flip,
-        assessment=result.reason + (("\\n\\n" + market.context()) if market is not None else ""),
+        assessment=result.reason + (("\n\n" + market.context()) if market is not None else ""),
         risks=result.risks,
         red_flags=result.red_flags,
         ledger=ledger,
