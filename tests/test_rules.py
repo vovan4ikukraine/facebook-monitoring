@@ -1,6 +1,7 @@
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -22,7 +23,7 @@ from fbscan.filters import (  # noqa: E402
     read_price,
 )
 from fbscan.messages import format_alert  # noqa: E402
-from fbscan.model import SYSTEM_PROMPT, VERDICT_PROMPT, ModelError, decode_evaluation, decode_verdict, store_record, stored_verdict_reason  # noqa: E402
+from fbscan.model import SYSTEM_PROMPT, VERDICT_PROMPT, ModelError, _complete_validated, _is_transient_provider_error, _load_json, decode_evaluation, decode_verdict, store_record, stored_verdict_reason  # noqa: E402
 from fbscan.pricing import compute_money, draft_message, post_filter_reason, telegram_block_reason  # noqa: E402
 from fbscan.schedule import in_active_hours, report_due  # noqa: E402
 from fbscan.signals import PageView, interpret_page, is_home_url  # noqa: E402
@@ -366,6 +367,30 @@ class ModelParseTests(unittest.TestCase):
         self.assertEqual(parsed.distance_confidence, 0.9)
         with self.assertRaises(ModelError):
             decode_evaluation("not json", "gemini-3.8-flash")
+
+    def test_json_parser_accepts_fences_and_surrounding_text(self):
+        payload = _load_json('\ufeff```json\n{"take": true, "reason": "ok"}\n```', "gemini")
+        self.assertEqual(payload, {"take": True, "reason": "ok"})
+        payload = _load_json('Result: {"take": false, "reason": "no"} End.', "gemini")
+        self.assertEqual(payload, {"take": False, "reason": "no"})
+
+    def test_invalid_or_schema_mismatched_response_is_retried_once(self):
+        responses = iter([
+            ('{"take": "yes", "reason": "bad type"}', "gemini"),
+            ('{"take": true, "reason": "valid"}', "gemini"),
+        ])
+        with patch("fbscan.model._complete", side_effect=lambda *a, **k: next(responses)) as complete:
+            verdict = _complete_validated(
+                cfg(), "input", [], system="prompt", gemini_schema=lambda _types: None,
+                openai_schema={}, schema_name="test", max_tokens=100, decoder=decode_verdict,
+            )
+        self.assertTrue(verdict.take)
+        self.assertEqual(complete.call_count, 2)
+
+    def test_retryable_provider_errors(self):
+        self.assertTrue(_is_transient_provider_error(RuntimeError("503 UNAVAILABLE high demand")))
+        self.assertTrue(_is_transient_provider_error(RuntimeError("429 RESOURCE_EXHAUSTED")))
+        self.assertFalse(_is_transient_provider_error(RuntimeError("401 UNAUTHENTICATED")))
 
     def test_verdict_roundtrip(self):
         verdict = decode_verdict(
