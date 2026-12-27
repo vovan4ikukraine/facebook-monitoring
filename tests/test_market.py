@@ -1,0 +1,86 @@
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from fbscan.market import (  # noqa: E402
+    MarketItem,
+    MarketSnapshot,
+    _jsonld_products,
+    _positive_number,
+    build_market_query,
+    market_cache_key,
+)
+
+
+class MarketResearchTests(unittest.TestCase):
+    def test_market_query_removes_listing_fluff_but_keeps_model_details(self):
+        query = build_market_query("Apple iPhone 15 Plus 128GB - Excellent condition - must go!")
+        self.assertIn("iPhone 15 Plus 128GB", query)
+        self.assertNotIn("excellent condition", query.casefold())
+        self.assertNotIn("must go", query.casefold())
+
+    def test_cache_key_is_stable_and_nonempty(self):
+        self.assertEqual(
+            market_cache_key("iPhone 15 Plus 128GB"),
+            market_cache_key(" iPhone   15 Plus 128GB "),
+        )
+        self.assertTrue(market_cache_key("iPhone 15 Plus"))
+
+    def test_jsonld_extracts_product_and_offer(self):
+        html = '''
+        <script type="application/ld+json">
+        {
+          "@context": "https://schema.org",
+          "@type": "Product",
+          "name": "Apple iPhone 15 Plus 128GB",
+          "offers": {
+            "@type": "Offer",
+            "price": "389.00",
+            "priceCurrency": "GBP",
+            "itemCondition": "https://schema.org/RefurbishedCondition",
+            "url": "https://www.backmarket.co.uk/en-gb/p/example"
+          }
+        }
+        </script>
+        '''
+        products = _jsonld_products(html)
+        self.assertEqual(len(products), 1)
+        self.assertEqual(products[0]["name"], "Apple iPhone 15 Plus 128GB")
+        self.assertEqual(products[0]["offers"]["price"], "389.00")
+
+    def test_snapshot_context_distinguishes_sold_from_active_prices(self):
+        snapshot = MarketSnapshot(
+            query="iPhone 15 Plus 128GB",
+            fetched_at=1_800_000_000,
+            sold_count=12,
+            sold_median=310,
+            sold_p25=285,
+            sold_p75=335,
+            sold_items=[MarketItem("iPhone 15 Plus 128GB", 305, "Pre-Owned", "2026-12-20", "https://ebay.co.uk/item/1")],
+            ebay_active_count=5,
+            ebay_active_min=330,
+            ebay_active_median=360,
+            backmarket_refurbished_min=389,
+            backmarket_new_reference=799,
+        )
+        context = snapshot.context()
+        self.assertIn("SOLD £305.00", context)
+        self.assertIn("ACTIVE", context)
+        self.assertIn("asking prices, not completed sales", context)
+        self.assertIn("Back Market displayed new-price reference", context)
+        self.assertTrue(snapshot.has_sold_evidence)
+        restored = MarketSnapshot.from_dict(snapshot.to_dict())
+        self.assertEqual(restored.sold_items[0].price_gbp, 305)
+
+    def test_invalid_or_non_positive_prices_are_ignored(self):
+        self.assertEqual(_positive_number("12.50"), 12.5)
+        self.assertIsNone(_positive_number("not a price"))
+        self.assertIsNone(_positive_number(0))
+        self.assertIsNone(_positive_number(-1))
+
+
+if __name__ == "__main__":
+    unittest.main()
