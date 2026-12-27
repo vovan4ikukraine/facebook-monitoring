@@ -133,7 +133,7 @@ class MarketSnapshot:
             lines.append("eBay продано: нет подтверждённой выборки")
         if self.ebay_active_count:
             lines.append(
-                f"eBay сейчас: от £{self.ebay_active_min:.0f} · медиана £{self.ebay_active_median:.0f}"
+                f"eBay сейчас (выборка до 10): от £{self.ebay_active_min:.0f} · медиана выборки £{self.ebay_active_median:.0f}"
             )
             if self.ebay_active_items and self.ebay_active_items[0].url:
                 lines.append("Пример объявления: " + self.ebay_active_items[0].url)
