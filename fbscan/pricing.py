@@ -13,6 +13,7 @@ class Money:
     fee_rate: float
     fee_fixed: float
     fuel: float
+    max_buy: int | None = None
 
 
 def channel_fees(channel: str, cfg: Config) -> tuple[float, float]:
@@ -31,10 +32,11 @@ def compute_money(sell: float, asking: float, distance_miles: float, channel: st
     net = sell * (1 - rate) - fixed - asking - fuel
     raw_offer = sell * (1 - rate) - fixed - fuel - cfg.min_net_profit
     floored = math.floor(raw_offer / cfg.offer_round_to) * cfg.offer_round_to
-    offer: int | None = int(floored)
-    if offer <= 0 or offer >= asking:
+    max_buy: int | None = int(floored) if floored > 0 else None
+    offer = max_buy
+    if offer is not None and offer >= asking:
         offer = None
-    return Money(net=net, offer=offer, fee_rate=rate, fee_fixed=fixed, fuel=fuel)
+    return Money(net=net, offer=offer, fee_rate=rate, fee_fixed=fixed, fuel=fuel, max_buy=max_buy)
 
 
 def implausible(sell: float, asking: float, multiple: float) -> bool:
