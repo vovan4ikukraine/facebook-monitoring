@@ -285,7 +285,7 @@ def _complete(
                     images,
                     system=system,
                     schema_fn=gemini_schema,
-                    max_tokens=max_tokens,
+                max_tokens=max_tokens,
                     model=cfg.fallback_model,
                 )
             except PrimaryUnavailable as fallback_exc:
@@ -313,7 +313,6 @@ def _complete_validated(
     *,
     system: str,
     gemini_schema,
-    schema_name: str,
     max_tokens: int,
     decoder,
 ):
