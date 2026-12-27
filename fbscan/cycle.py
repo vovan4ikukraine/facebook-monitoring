@@ -23,7 +23,6 @@ from fbscan.filters import (
     read_price,
 )
 from fbscan.ledger import ledger_for_model
-from fbscan.market import MarketSnapshot, fetch_market_snapshot, market_cache_key
 from fbscan.messages import STOP_TEXT, alert_from_eval
 from fbscan.model import (
     Evaluation,
@@ -377,23 +376,25 @@ def _open_one(
         return
 
     stats.model_errors = 0
-    market: MarketSnapshot | None = None
     if result.worth_flip and result.confidence >= cfg.min_confidence:
-        market = _cached_market_snapshot(db, cfg, title)
-        if market.sold_count < cfg.market_min_sold_comps or market.sold_median is None or market.ebay_active_count < 1:
-            if cfg.market_required:
-                now = utcnow()
-                db.add_evaluation(listing.item_id, result.model, result.raw_json, None, False, "market_data_unavailable", now)
-                db.mark_ai(listing.item_id, "queued", asking, distance, now, reject_reason="market_data_unavailable")
-                _cooldown(db, cfg, listing.item_id, requeue=True)
-                log.info("market research unavailable; queued for retry %s sold_count=%s active_count=%s errors=%s", listing.item_id, market.sold_count, market.ebay_active_count, market.source_errors)
-                return
-        else:
-            try:
-                result = evaluate(cfg, title=title, asking=asking, distance=distance, description=focused, images=blobs, ledger=book, location=seller_location or "", market_context=market.context())
-            except ModelError as exc:
-                _model_failed(db, cfg, listing.item_id, listing.status, exc, stats)
-                return
+        approximate_market_context = (
+            "SECOND-PASS REQUEST: Reassess this item independently as a UK reseller. "
+            "Estimate a realistic resale price from your general knowledge, not a live search. "
+            "Consider likely private-sale and eBay exit values, exact model and storage, condition, "
+            "battery health, accessories, warranty, demand and time-to-sell. State uncertainty clearly. "
+            "Do not claim to have checked current eBay listings, sold prices, or Back Market. "
+            "Do not invent comparable transactions, statistics, or URLs. Use a conservative estimate."
+        )
+        try:
+            result = evaluate(
+                cfg, title=title, asking=asking, distance=distance,
+                description=focused, images=blobs, ledger=book,
+                location=seller_location or "",
+                market_context=approximate_market_context,
+            )
+        except ModelError as exc:
+            _model_failed(db, cfg, listing.item_id, listing.status, exc, stats)
+            return
 
     if distance is None:
         estimate = result.estimated_distance_miles
@@ -430,31 +431,10 @@ def _open_one(
             old_price=listing.last_opened_price if plan.is_price_drop else None,
             url=listing.url,
             ledger=book,
-            market=market,
         )
     except ModelError as exc:
         _model_failed(db, cfg, listing.item_id, listing.status, exc, stats)
 
-
-def _cached_market_snapshot(db: Database, cfg: Config, title: str) -> MarketSnapshot:
-    import json
-    import time
-
-    key = market_cache_key(title)
-    cached = db.get_state(key)
-    if cached:
-        try:
-            snapshot = MarketSnapshot.from_dict(json.loads(cached))
-            cache_ttl = cfg.market_cache_days * 86400 if snapshot.has_sold_evidence else 900
-            if time.time() - snapshot.fetched_at < cache_ttl:
-                log.info("market cache hit query=%s sold=%s", snapshot.query, snapshot.sold_count)
-                return snapshot
-        except (TypeError, ValueError, KeyError):
-            log.warning("invalid market cache entry key=%s", key)
-    snapshot = fetch_market_snapshot(cfg, title)
-    db.set_state(key, json.dumps(snapshot.to_dict(), ensure_ascii=False))
-    log.info("market lookup query=%s sold=%s median=%s active=%s backmarket=%s", snapshot.query, snapshot.sold_count, snapshot.sold_median, snapshot.ebay_active_count, snapshot.backmarket_refurbished_min)
-    return snapshot
 
 def _finish_evaluation(
     db: Database,
@@ -471,7 +451,6 @@ def _finish_evaluation(
     old_price: float | None,
     url: str,
     ledger: str,
-    market: MarketSnapshot | None = None,
 ) -> None:
     money = compute_money(
         result.estimated_sell_price_gbp,
@@ -502,7 +481,7 @@ def _finish_evaluation(
         distance=distance,
         offer=money.offer,
         worth_flip=result.worth_flip,
-        assessment=result.reason + (("\n\n" + market.context()) if market is not None else ""),
+        assessment=result.reason,
         risks=result.risks,
         red_flags=result.red_flags,
         ledger=ledger,
@@ -547,7 +526,7 @@ def _finish_evaluation(
         net=money.net,
         offer=money.offer,
         verdict=verdict.reason,
-        market_lines=market.alert_lines() if market is not None else None,
+        market_lines=["📊 Gemini market estimate: approximate only; no live price lookup."],
         fee_rate=money.fee_rate,
         fee_fixed=money.fee_fixed,
         fuel=money.fuel,
