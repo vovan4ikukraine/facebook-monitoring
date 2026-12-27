@@ -164,7 +164,7 @@ def evaluate(
         cfg,
         text,
         images,
-        system=SYSTEM_PROMPT,
+        system=(SYSTEM_PROMPT + ("\\n\\nFINAL MARKET-BASED ASSESSMENT: Use the supplied live market research as primary pricing evidence. Reconcile sold comparables, active asking prices and refurbished/new references. If the sample is weak or mismatched, lower confidence and explain why." if market_context.strip() else "")),
         gemini_schema=_gemini_schema,
         max_tokens=1024,
         decoder=decode_evaluation,
