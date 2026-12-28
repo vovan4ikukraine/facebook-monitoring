@@ -223,6 +223,8 @@ class MoneyTests(unittest.TestCase):
         either = compute_money(210, 145, 8, "either", loaded)
         self.assertAlmostEqual(either.net, local.net)
         self.assertEqual(either.fee_rate, 0)
+        unknown_distance = compute_money(210, 145, None, "local", loaded)
+        self.assertAlmostEqual(unknown_distance.fuel, 12.0)
 
     def test_offer_draft_bands(self):
         loaded = cfg()
@@ -263,7 +265,7 @@ class MoneyTests(unittest.TestCase):
             net=48,
             confidence=0.78,
             liquidity="medium",
-            distance=8,
+            distance=None,
             location="Cardiff",
             risks=["battery health unknown"],
             red_flags=[],
@@ -274,6 +276,7 @@ class MoneyTests(unittest.TestCase):
         )
         self.assertTrue(text.startswith("🟢 КАНДИДАТ НА ПЕРЕПРОДАЖУ · £180 → £145"))
         self.assertIn("Предложение продавцу: до £120", text)
+        self.assertIn("Местоположение продавца не удалось определить", text)
         self.assertIn("Would you take £120", text)
         self.assertIn("продал 140", text)
 
