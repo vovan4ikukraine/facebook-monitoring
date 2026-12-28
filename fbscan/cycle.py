@@ -551,7 +551,7 @@ def _finish_evaluation(
         net=money.net,
         offer=money.offer,
         verdict=verdict.reason,
-        market_lines=["📊 Gemini market estimate: approximate only; no live price lookup."],
+        market_lines=["📊 Оценка рынка Gemini: приблизительная, без проверки актуальных объявлений и цен."],
         fee_rate=money.fee_rate,
         fee_fixed=money.fee_fixed,
         fuel=money.fuel,
