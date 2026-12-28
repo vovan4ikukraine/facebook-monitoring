@@ -180,7 +180,8 @@ def listing_age_minutes(text: str) -> float | None:
     elif unit.startswith("h"):
         factor = 60
     elif unit.startswith("d"):
-        factor = 24 * 60
+        # Facebook rounds "1 day ago"; it can already mean more than 24 hours.
+        factor = 24 * 60 + 1
     elif unit.startswith("w"):
         factor = 7 * 24 * 60
     else:
