@@ -30,40 +30,40 @@ def format_alert(
     seller_questions: list[str] | None = None,
 ) -> str:
     if old_price is not None and abs(old_price - asking) >= 0.01:
-        head = f"🟢 FLIP CANDIDATE · {money(old_price)} → {money(asking)}"
+        head = f"🟢 КАНДИДАТ НА ПЕРЕПРОДАЖУ · {money(old_price)} → {money(asking)}"
     else:
-        head = "🟢 FLIP CANDIDATE"
+        head = "🟢 КАНДИДАТ НА ПЕРЕПРОДАЖУ"
     lines = [head]
     if title:
         lines.append(title.strip())
     lines.append("")
-    lines.append(f"💰 {money(asking)} → est. sell {money(sell)}")
+    lines.append(f"💰 Покупка {money(asking)} → оценка продажи {money(sell)}")
     fee_cost = sell * fee_rate + fee_fixed
     lines.append(
         f"📈 Net profit ~{money(round(net))} | Conf {confidence:.2f} | Liquidity: {liquidity}"
     )
-    lines.append(f"💸 Fees ~{money(fee_cost)} | Fuel ~{money(fuel)}")
+    lines.append(f"💸 Комиссии ~{money(fee_cost)} | Топливо ~{money(fuel)}")
     if max_buy is not None:
-        lines.append(f"🧾 Max buy price: {money(max_buy)}")
-    lines.append(f"📍 {miles_text(distance)} | {location}")
+        lines.append(f"🧾 Максимальная цена покупки: {money(max_buy)}")
+    lines.append(f"📍 Расстояние: {miles_text(distance)} | {location}")
     if verdict:
-        lines.append(f"Verdict: {verdict.strip()}")
+        lines.append(f"Вердикт: {verdict.strip()}")
     if market_lines:
         lines.append("")
         lines.extend(str(line) for line in market_lines)
     lines.append("")
     risk_line = _risks(risks, red_flags)
     if risk_line:
-        lines.append(f"Risks: {risk_line}")
+        lines.append(f"Риски: {risk_line}")
     if offer is not None:
-        lines.append(f"Offer up to: {money(offer)}")
+        lines.append(f"Предложение продавцу: до {money(offer)}")
     if seller_questions:
         lines.append("")
-        lines.append("Ask seller:")
+        lines.append("Вопросы продавцу:")
         lines.extend(f"• {question}" for question in seller_questions[:4])
     lines.append("")
     lines.append(f"🔗 {url}")
-    lines.append("💬 Draft message:")
+    lines.append("💬 Черновик сообщения продавцу (на английском):")
     lines.append(f"\"{draft}\"")
     lines.append("")
     lines.append("Сделка: ответьте «купил 85», после продажи — «продал 140».")
