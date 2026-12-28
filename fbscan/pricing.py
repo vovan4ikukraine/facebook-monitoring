@@ -22,11 +22,13 @@ def channel_fees(channel: str, cfg: Config) -> tuple[float, float]:
     return 0.0, 0.0
 
 
-def fuel_cost(distance_miles: float, cfg: Config) -> float:
-    return distance_miles * 2 * cfg.fuel_per_mile
+def fuel_cost(distance_miles: float | None, cfg: Config) -> float:
+    # Unknown distance is costed at the full configured radius, never as free fuel.
+    effective_distance = cfg.max_distance_miles if distance_miles is None else distance_miles
+    return effective_distance * 2 * cfg.fuel_per_mile
 
 
-def compute_money(sell: float, asking: float, distance_miles: float, channel: str, cfg: Config) -> Money:
+def compute_money(sell: float, asking: float, distance_miles: float | None, channel: str, cfg: Config) -> Money:
     rate, fixed = channel_fees(channel, cfg)
     fuel = fuel_cost(distance_miles, cfg)
     net = sell * (1 - rate) - fixed - asking - fuel
