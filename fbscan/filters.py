@@ -160,8 +160,14 @@ _AGE_RE = re.compile(
     r"\b(?:listed|posted)\s+(\d+)\s*(minutes?|mins?|m|hours?|hrs?|h|days?|d|weeks?|w|months?|mo|years?|y)\s+ago\b",
     re.IGNORECASE,
 )
-_JUST_LISTED_RE = re.compile(r"\b(?:just listed|listed today|posted today)\b|(?:только что размещено|размещено сегодня|опубликовано сегодня)", re.IGNORECASE)\n_RU_AGE_RE = re.compile(\n    r"размещено\\s+(\\d+)\\s*(мин(?:\\.|ут(?:а|ы)?)?|ч(?:\\.|ас(?:а|ов)?)?|д(?:\\.|ень|ня|ней)?|нед(?:\\.|еля|ели|ель)?|мес(?:\\.|яц|яца|яцев)?|год(?:\\.|а|лет)?)\\s+назад",\n    re.IGNORECASE,\n)
-
+_JUST_LISTED_RE = re.compile(
+    r"\\b(?:just listed|listed today|posted today)\\b|(?:только что размещено|размещено сегодня|опубликовано сегодня)",
+    re.IGNORECASE,
+)
+_RU_AGE_RE = re.compile(
+    r"размещено\\s+(\\d+)\\s*(мин(?:\\.|ут(?:а|ы)?)?|ч(?:\\.|ас(?:а|ов)?)?|д(?:\\.|ень|ня|ней)?|нед(?:\\.|еля|ели|ель)?|мес(?:\\.|яц|яца|яцев)?|год(?:\\.|а|лет)?)\\s+назад",
+    re.IGNORECASE,
+)
 
 def listing_age_minutes(text: str) -> float | None:
     """Return the advertised listing age in minutes; None means freshness is unverified."""
