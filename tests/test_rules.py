@@ -136,7 +136,7 @@ class FilterTests(unittest.TestCase):
         self.assertEqual(card_reject_reason(sold, loaded, checker), "pending_or_sold")
         near = card("1", 100, distance="10 miles", extra="Collection only")
         self.assertIsNone(card_reject_reason(near, loaded, checker))
-        far = card("1", 100, distance="16 miles", extra="Collection only")
+        far = card("1", 100, distance="21 miles", extra="Collection only")
         self.assertEqual(card_reject_reason(far, loaded, checker), "collection_only")
         unknown = card("1", 100, distance="", extra="Collection only")
         # The card is only queued for detail inspection; unknown distance is not accepted.
@@ -178,8 +178,8 @@ class FilterTests(unittest.TestCase):
             "stop_word",
         )
         self.assertEqual(
-            detail_reject_reason("Vintage brass lamp", "Collection only", 16, 1, price, loaded, checker),
-            "collection_only",
+            detail_reject_reason("Vintage brass lamp", "Collection only", 21, 1, price, loaded, checker),
+            "distance",
         )
         self.assertIsNone(
             detail_reject_reason("Vintage brass lamp", "Collection only", 15, 1, price, loaded, checker)
@@ -456,7 +456,7 @@ class EstimatedDistanceTests(unittest.TestCase):
         self.assertIsNone(estimated_distance_reject_reason(20, False, loaded))
         self.assertEqual(estimated_distance_reject_reason(20.01, False, loaded), "distance")
         self.assertIsNone(estimated_distance_reject_reason(20, True, loaded))
-        self.assertEqual(estimated_distance_reject_reason(20.01, True, loaded), "collection_only")
+        self.assertEqual(estimated_distance_reject_reason(20.01, True, loaded), "distance")
         self.assertEqual(estimated_distance_reject_reason(None, False, loaded), "location_unknown")
         self.assertEqual(estimated_distance_reject_reason(None, True, loaded), "location_unknown")
 
