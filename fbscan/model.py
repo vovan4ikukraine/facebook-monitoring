@@ -38,6 +38,41 @@ _FENCE_RE = re.compile(r"^\s*```(?:json)?\s*|\s*```\s*$", re.IGNORECASE)
 
 logger = logging.getLogger(__name__)
 
+# Process-local circuit breaker: after a primary-model 429, avoid sending
+# another request to that model on every subsequent evaluation/verdict.
+_PRIMARY_COOLDOWN_UNTIL = 0.0
+_PRIMARY_COOLDOWN_REASON = ""
+
+
+def _primary_circuit_remaining() -> float:
+    return max(0.0, _PRIMARY_COOLDOWN_UNTIL - time.monotonic())
+
+
+def _trip_primary_circuit(seconds: float, reason: str) -> float:
+    global _PRIMARY_COOLDOWN_UNTIL, _PRIMARY_COOLDOWN_REASON
+    _PRIMARY_COOLDOWN_UNTIL = max(
+        _PRIMARY_COOLDOWN_UNTIL, time.monotonic() + max(1.0, seconds)
+    )
+    _PRIMARY_COOLDOWN_REASON = reason
+    return _primary_circuit_remaining()
+
+
+def _provider_status_code(exc: Exception) -> int | None:
+    code = getattr(exc, "code", None) or getattr(exc, "status_code", None)
+    try:
+        return int(code) if code is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _is_rate_limit_error(exc: Exception) -> bool:
+    code = _provider_status_code(exc)
+    message = str(exc).lower()
+    return code == 429 or any(
+        token in message
+        for token in ("429", "resource_exhausted", "too many requests", "quota exceeded")
+    )
+
 
 class ModelError(Exception):
     def __init__(self, message: str, *, raw: str = "", model: str = ""):
@@ -525,6 +560,16 @@ def _primary(
     model_name = model or cfg.primary_model
     if model_name in RETIRED_MODELS:
         raise PrimaryUnavailable(f"{model_name} is retired")
+    if model_name == cfg.primary_model:
+        remaining = _primary_circuit_remaining()
+        if remaining > 0:
+            logger.warning(
+                "Primary Gemini circuit open model=%s retry_in_seconds=%.0f reason=%s; using fallback",
+                model_name, remaining, _PRIMARY_COOLDOWN_REASON or "temporary provider failure",
+            )
+            raise PrimaryUnavailable(
+                f"{model_name} temporarily disabled by circuit breaker for {remaining:.0f}s"
+            )
     try:
         from google import genai
         from google.genai import types
@@ -564,6 +609,15 @@ def _primary(
         except ModelError:
             raise
         except Exception as exc:
+            if _is_rate_limit_error(exc):
+                retry_after = _retry_after_seconds(exc)
+                cooldown = min(3600.0, max(600.0, retry_after or 0.0))
+                remaining = _trip_primary_circuit(cooldown, f"HTTP 429: {type(exc).__name__}")
+                logger.warning(
+                    "Primary Gemini rate-limited model=%s; opening circuit for %.0fs and switching to fallback",
+                    model_name, remaining,
+                )
+                raise PrimaryUnavailable(str(exc)) from exc
             if not _is_transient_provider_error(exc) or attempt == 2:
                 logger.error(
                     "Gemini request failed model=%s attempt=%d elapsed_seconds=%.2f "
