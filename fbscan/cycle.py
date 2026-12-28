@@ -342,7 +342,6 @@ def _open_one(
         )
     else:
         distance = card_distance
-    may_estimate_distance = bool(seller_location) and cached_location_distance is None
     blobs = _photos(browser, cfg, detail.get("images") or [])
     reason = detail_reject_reason(
         title,
@@ -471,7 +470,7 @@ def _finish_evaluation(
     item_id: str,
     title: str,
     asking: float,
-    distance: float,
+    distance: float | None,
     result: Evaluation,
     blobs: list[bytes],
     old_price: float | None,
