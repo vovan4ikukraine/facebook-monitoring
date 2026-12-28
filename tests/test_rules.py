@@ -17,6 +17,7 @@ from fbscan.filters import (  # noqa: E402
     estimated_distance_reject_reason,
     extract_location,
     focus_listing_text,
+    listing_age_minutes,
     make_card,
     price_drop_reopen,
     read_distance,
@@ -73,7 +74,21 @@ class FilterTests(unittest.TestCase):
     def test_extract_facebook_location(self):
         self.assertEqual(extract_location("Listed here: Pontypridd, Mid Glamorgan"), "Pontypridd, Mid Glamorgan")
         self.assertEqual(extract_location("Размещено здесь: Pontypridd, Mid Glamorgan"), "Pontypridd, Mid Glamorgan")
+        self.assertEqual(extract_location("Listed 6 weeks ago here: Caerphilly, Mid Glamorgan"), "Caerphilly, Mid Glamorgan")
+        self.assertEqual(extract_location("Размещено 6 нед. назад здесь: Caerphilly, Mid Glamorgan"), "Caerphilly, Mid Glamorgan")
         self.assertIsNone(extract_location("Good condition\nCollection only"))
+
+    def test_listing_age_requires_a_verified_age_and_enforces_24_hours(self):
+        self.assertEqual(listing_age_minutes("Just listed"), 0)
+        self.assertEqual(listing_age_minutes("Listed today"), 0)
+        self.assertEqual(listing_age_minutes("Listed 23 hours ago"), 23 * 60)
+        self.assertGreater(listing_age_minutes("Listed 1 day ago"), 24 * 60)
+        self.assertEqual(listing_age_minutes("Listed 6 weeks ago"), 6 * 7 * 24 * 60)
+        self.assertEqual(listing_age_minutes("Размещено 6 нед. назад"), 6 * 7 * 24 * 60)
+        self.assertEqual(listing_age_minutes("Размещено 2 ч. назад"), 120)
+        self.assertEqual(listing_age_minutes("Размещено сегодня"), 0)
+        self.assertEqual(listing_age_minutes("Listed 2 months ago"), 2 * 30 * 24 * 60)
+        self.assertIsNone(listing_age_minutes("Good condition\nCollection only"))
 
     def test_unlocked_is_not_locked(self):
         words = stops()
@@ -96,7 +111,11 @@ class FilterTests(unittest.TestCase):
             "distance",
         )
         self.assertIsNone(
-            card_reject_reason(card("1", 100, distance="22 miles"), loaded, checker)
+            card_reject_reason(card("1", 100, distance="20 miles"), loaded, checker)
+        )
+        self.assertEqual(
+            card_reject_reason(card("1", 100, distance="21 miles"), loaded, checker),
+            "distance",
         )
         self.assertEqual(
             card_reject_reason(card("1", 100, distance="40 km"), loaded, checker),
@@ -117,8 +136,8 @@ class FilterTests(unittest.TestCase):
         self.assertEqual(card_reject_reason(sold, loaded, checker), "pending_or_sold")
         near = card("1", 100, distance="10 miles", extra="Collection only")
         self.assertIsNone(card_reject_reason(near, loaded, checker))
-        far = card("1", 100, distance="16 miles", extra="Collection only")
-        self.assertEqual(card_reject_reason(far, loaded, checker), "collection_only")
+        far = card("1", 100, distance="21 miles", extra="Collection only")
+        self.assertEqual(card_reject_reason(far, loaded, checker), "distance")
         unknown = card("1", 100, distance="", extra="Collection only")
         # The card is only queued for detail inspection; unknown distance is not accepted.
         self.assertIsNone(card_reject_reason(unknown, loaded, checker))
@@ -147,8 +166,9 @@ class FilterTests(unittest.TestCase):
             ),
             None,
         )
-        self.assertEqual(loaded.max_distance_miles, 22)
-        self.assertEqual(loaded.collection_only_max_miles, 15)
+        self.assertEqual(loaded.max_distance_miles, 20)
+        self.assertEqual(loaded.max_listing_age_hours, 24)
+        self.assertEqual(loaded.collection_only_max_miles, 20)
         self.assertEqual(
             detail_reject_reason("Vintage brass lamp", "Good condition", 23, 1, price, loaded, checker),
             "distance",
@@ -158,7 +178,7 @@ class FilterTests(unittest.TestCase):
             "stop_word",
         )
         self.assertEqual(
-            detail_reject_reason("Vintage brass lamp", "Collection only", 16, 1, price, loaded, checker),
+            detail_reject_reason("Vintage brass lamp", "Collection only", 21, 1, price, loaded, checker),
             "collection_only",
         )
         self.assertIsNone(
@@ -203,6 +223,8 @@ class MoneyTests(unittest.TestCase):
         either = compute_money(210, 145, 8, "either", loaded)
         self.assertAlmostEqual(either.net, local.net)
         self.assertEqual(either.fee_rate, 0)
+        unknown_distance = compute_money(210, 145, None, "local", loaded)
+        self.assertAlmostEqual(unknown_distance.fuel, 12.0)
 
     def test_offer_draft_bands(self):
         loaded = cfg()
@@ -243,7 +265,7 @@ class MoneyTests(unittest.TestCase):
             net=48,
             confidence=0.78,
             liquidity="medium",
-            distance=8,
+            distance=None,
             location="Cardiff",
             risks=["battery health unknown"],
             red_flags=[],
@@ -252,8 +274,9 @@ class MoneyTests(unittest.TestCase):
             draft="Hi, is this still available? Would you take £120 if I can collect today?",
             old_price=180,
         )
-        self.assertTrue(text.startswith("🟢 FLIP CANDIDATE · £180 → £145"))
-        self.assertIn("Offer up to: £120", text)
+        self.assertTrue(text.startswith("🟢 КАНДИДАТ НА ПЕРЕПРОДАЖУ · £180 → £145"))
+        self.assertIn("Предложение продавцу: до £120", text)
+        self.assertIn("Местоположение продавца не удалось определить", text)
         self.assertIn("Would you take £120", text)
         self.assertIn("продал 140", text)
 
@@ -353,6 +376,8 @@ class ModelParseTests(unittest.TestCase):
         self.assertNotIn("gemini-2.5-flash", SYSTEM_PROMPT)
         self.assertIn("operator ledger", SYSTEM_PROMPT)
         self.assertIn("operator ledger", VERDICT_PROMPT)
+        self.assertIn("русском языке", SYSTEM_PROMPT)
+        self.assertIn("русском языке", VERDICT_PROMPT)
 
     def test_decode(self):
         raw = """
@@ -428,10 +453,10 @@ class ModelParseTests(unittest.TestCase):
 class EstimatedDistanceTests(unittest.TestCase):
     def test_final_distance_limits_are_hard_and_unknown_is_rejected(self):
         loaded = cfg()
-        self.assertIsNone(estimated_distance_reject_reason(22, False, loaded))
-        self.assertEqual(estimated_distance_reject_reason(22.01, False, loaded), "distance")
-        self.assertIsNone(estimated_distance_reject_reason(15, True, loaded))
-        self.assertEqual(estimated_distance_reject_reason(15.01, True, loaded), "collection_only")
+        self.assertIsNone(estimated_distance_reject_reason(20, False, loaded))
+        self.assertEqual(estimated_distance_reject_reason(20.01, False, loaded), "distance")
+        self.assertIsNone(estimated_distance_reject_reason(20, True, loaded))
+        self.assertEqual(estimated_distance_reject_reason(20.01, True, loaded), "distance")
         self.assertEqual(estimated_distance_reject_reason(None, False, loaded), "location_unknown")
         self.assertEqual(estimated_distance_reject_reason(None, True, loaded), "location_unknown")
 

@@ -34,8 +34,8 @@ _BADGE_LINE = re.compile(r"^(?:pending|sold|sale pending)$", re.IGNORECASE)
 _COLLECTION_RE = re.compile(r"\bcollection\s+only\b", re.IGNORECASE)
 
 _LOCATION_LABEL_RE = re.compile(
-    r"(?:listed\s+(?:in|here)|located\s+in|approx(?:imate)?\s+location|location|"
-    r"размещено\s+(?:здесь|в)|местоположение(?:\s+указано\s+приблизительно)?)"
+    r"(?:listed(?:\s+\d+\s+(?:minutes?|mins?|hours?|hrs?|days?|weeks?|months?)\s+ago)?\s+(?:in|here)|located\s+in|approx(?:imate)?\s+location|location|"
+    r"размещено(?:\s+\d+\s+\S+(?:\s+\S+)?\s+назад)?\s+(?:здесь|в)|местоположение(?:\s+указано\s+приблизительно)?)"
     r"\s*[:·-]?\s*(.*)$",
     re.IGNORECASE,
 )
@@ -156,6 +156,63 @@ def extract_location(text: str) -> str | None:
     return None
 
 
+_AGE_RE = re.compile(
+    r"\b(?:listed|posted)\s+(\d+)\s*(minutes?|mins?|m|hours?|hrs?|h|days?|d|weeks?|w|months?|mo|years?|y)\s+ago\b",
+    re.IGNORECASE,
+)
+_JUST_LISTED_RE = re.compile(
+    r"\b(?:just listed|listed today|posted today)\b|(?:только что размещено|размещено сегодня|опубликовано сегодня)",
+    re.IGNORECASE,
+)
+_RU_AGE_RE = re.compile(
+    r"размещено\s+(\d+)\s*(мин(?:\.|ут(?:а|ы)?)?|ч(?:\.|ас(?:а|ов)?)?|д(?:\.|ень|ня|ней)?|нед(?:\.|еля|ели|ель)?|мес(?:\.|яц|яца|яцев)?|год(?:\.|а|лет)?)\s+назад",
+    re.IGNORECASE,
+)
+
+def listing_age_minutes(text: str) -> float | None:
+    """Return the advertised listing age in minutes; None means freshness is unverified."""
+    normalized = normalize(text)
+    if _JUST_LISTED_RE.search(normalized):
+        return 0.0
+    match = _AGE_RE.search(normalized)
+    if match:
+        amount = int(match.group(1))
+        unit = match.group(2).casefold()
+        if unit.startswith("mo"):
+            factor = 30 * 24 * 60
+        elif unit.startswith("m"):
+            factor = 1
+        elif unit.startswith("h"):
+            factor = 60
+        elif unit.startswith("d"):
+            # Facebook rounds "1 day ago"; it can already mean more than 24 hours.
+            factor = 24 * 60 + 1
+        elif unit.startswith("w"):
+            factor = 7 * 24 * 60
+        else:
+            factor = 365 * 24 * 60
+    else:
+        match = _RU_AGE_RE.search(normalized)
+        if not match:
+            return None
+        amount = int(match.group(1))
+        unit = match.group(2).casefold()
+        if unit.startswith("мин"):
+            factor = 1
+        elif unit.startswith("ч"):
+            factor = 60
+        elif unit.startswith("д"):
+            # Russian Facebook day labels are rounded too.
+            factor = 24 * 60 + 1
+        elif unit.startswith("нед"):
+            factor = 7 * 24 * 60
+        elif unit.startswith("мес"):
+            factor = 30 * 24 * 60
+        else:
+            factor = 365 * 24 * 60
+    return float(amount * factor)
+
+
 def has_badge(text: str) -> bool:
     for line in normalize(text).splitlines():
         if _BADGE_LINE.match(line.strip(" ·•-|")):
@@ -232,7 +289,7 @@ def card_reject_reason(card: Card, cfg: Config, stops: StopList) -> str | None:
         return "stop_word"
     # An unknown-distance collection-only card is allowed to reach the detail
     # page; it is not approved here. The detail filter still rejects it unless
-    # a seller location can be estimated and the result is within 15 miles.
+    # a seller location can be estimated and the result is within 20 miles.
     if card.distance_miles is not None and has_collection_only(card.raw_text):
         if card.distance_miles > cfg.collection_only_max_miles:
             return "collection_only"
