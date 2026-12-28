@@ -75,6 +75,7 @@ class FilterTests(unittest.TestCase):
         self.assertEqual(extract_location("Listed here: Pontypridd, Mid Glamorgan"), "Pontypridd, Mid Glamorgan")
         self.assertEqual(extract_location("Размещено здесь: Pontypridd, Mid Glamorgan"), "Pontypridd, Mid Glamorgan")
         self.assertEqual(extract_location("Listed 6 weeks ago here: Caerphilly, Mid Glamorgan"), "Caerphilly, Mid Glamorgan")
+        self.assertEqual(extract_location("Размещено 6 нед. назад здесь: Caerphilly, Mid Glamorgan"), "Caerphilly, Mid Glamorgan")
         self.assertIsNone(extract_location("Good condition\nCollection only"))
 
     def test_listing_age_requires_a_verified_age_and_enforces_24_hours(self):
@@ -83,6 +84,9 @@ class FilterTests(unittest.TestCase):
         self.assertEqual(listing_age_minutes("Listed 23 hours ago"), 23 * 60)
         self.assertGreater(listing_age_minutes("Listed 1 day ago"), 24 * 60)
         self.assertEqual(listing_age_minutes("Listed 6 weeks ago"), 6 * 7 * 24 * 60)
+        self.assertEqual(listing_age_minutes("Размещено 6 нед. назад"), 6 * 7 * 24 * 60)
+        self.assertEqual(listing_age_minutes("Размещено 2 ч. назад"), 120)
+        self.assertEqual(listing_age_minutes("Размещено сегодня"), 0)
         self.assertEqual(listing_age_minutes("Listed 2 months ago"), 2 * 30 * 24 * 60)
         self.assertIsNone(listing_age_minutes("Good condition\nCollection only"))
 
