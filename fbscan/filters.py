@@ -173,7 +173,7 @@ def listing_age_minutes(text: str) -> float | None:
         return None
     amount = int(match.group(1))
     unit = match.group(2).casefold()
-    if unit.startswith("m"):
+    if unit.startswith("mo"):\n        factor = 30 * 24 * 60\n    elif unit.startswith("m"):
         factor = 1
     elif unit.startswith("h"):
         factor = 60
