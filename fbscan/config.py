@@ -24,6 +24,7 @@ class Config:
     price_min: float
     price_max: float
     max_distance_miles: float
+    max_listing_age_hours: float
     collection_only_max_miles: float
     min_title_chars: int
     min_net_profit: float
@@ -108,6 +109,7 @@ def load_config(root: Path) -> Config:
         price_min=float(_req(raw, "price_min")),
         price_max=float(_req(raw, "price_max")),
         max_distance_miles=float(_req(raw, "max_distance_miles")),
+        max_listing_age_hours=float(_req(raw, "max_listing_age_hours")),
         collection_only_max_miles=float(_req(raw, "collection_only_max_miles")),
         min_title_chars=int(_req(raw, "min_title_chars")),
         min_net_profit=float(_req(raw, "min_net_profit")),
