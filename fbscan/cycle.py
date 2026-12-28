@@ -17,6 +17,7 @@ from fbscan.filters import (
     extract_title,
     has_collection_only,
     focus_listing_text,
+    listing_age_minutes,
     make_card,
     price_drop_reopen,
     read_distance,
@@ -306,19 +307,42 @@ def _open_one(
 
     stats.opened += 1
     focused = focus_listing_text(detail.get("text") or "")
+    age_minutes = listing_age_minutes(focused)
+    if age_minutes is None or age_minutes > cfg.max_listing_age_hours * 60:
+        age_reason = "listing_age_unknown" if age_minutes is None else "listing_too_old"
+        db.mark_rejected_detail(
+            listing.item_id,
+            age_reason,
+            listing.last_seen_price,
+            listing.distance_miles,
+            utcnow(),
+        )
+        stats.filtered += 1
+        log.info("detail reject %s reason=%s age_minutes=%s", listing.item_id, age_reason, age_minutes)
+        return
+
     title = (detail.get("title") or "").strip()
     if len(title) < cfg.min_title_chars:
         title = extract_title(focused) or listing.title
     price = read_price(focused[:800])
     if not price.ok:
         price = read_price(focused[:400])
-    distance = read_distance(focused[:1500])
-    if distance is None:
-        distance = listing.distance_miles
+    card_distance = read_distance(focused[:1500])
+    if card_distance is None:
+        card_distance = listing.distance_miles
     seller_location = extract_location(focused)
-    if distance is None and seller_location:
-        distance = db.get_location_distance(seller_location)
-    may_estimate_distance = distance is None and bool(seller_location)
+    cached_location_distance = db.get_location_distance(seller_location) if seller_location else None
+    if seller_location:
+        # A city/place name is stronger evidence than Facebook's rounded card distance.
+        # Force a location-based estimate when no verified cached place distance exists.
+        distance = (
+            max(cached_location_distance, card_distance or 0.0)
+            if cached_location_distance is not None
+            else None
+        )
+    else:
+        distance = card_distance
+    may_estimate_distance = bool(seller_location) and cached_location_distance is None
     blobs = _photos(browser, cfg, detail.get("images") or [])
     reason = detail_reject_reason(
         title,
@@ -405,7 +429,8 @@ def _open_one(
             stats.filtered += 1
             log.info("location estimate unavailable/uncertain %s (%s)", listing.item_id, seller_location)
             return
-        distance = estimate
+        # Never let a rounded Marketplace distance understate the place-based estimate.
+        distance = max(estimate, card_distance or 0.0)
         db.cache_location_distance(seller_location, distance, utcnow())
     distance_reason = estimated_distance_reject_reason(
         distance,
