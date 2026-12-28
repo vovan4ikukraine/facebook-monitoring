@@ -47,6 +47,11 @@ def format_alert(
     if max_buy is not None:
         lines.append(f"🧾 Максимальная цена покупки: {money(max_buy)}")
     lines.append(f"📍 Расстояние: {miles_text(distance)} | {location}")
+    if distance is None:
+        lines.append(
+            "⚠️ Местоположение продавца не удалось определить после всех проверок. "
+            "Топливо рассчитано консервативно по максимальному радиусу."
+        )
     if verdict:
         lines.append(f"Вердикт: {verdict.strip()}")
     if market_lines:
