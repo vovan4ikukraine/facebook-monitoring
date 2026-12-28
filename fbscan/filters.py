@@ -289,7 +289,7 @@ def card_reject_reason(card: Card, cfg: Config, stops: StopList) -> str | None:
         return "stop_word"
     # An unknown-distance collection-only card is allowed to reach the detail
     # page; it is not approved here. The detail filter still rejects it unless
-    # a seller location can be estimated and the result is within 15 miles.
+    # a seller location can be estimated and the result is within 20 miles.
     if card.distance_miles is not None and has_collection_only(card.raw_text):
         if card.distance_miles > cfg.collection_only_max_miles:
             return "collection_only"
