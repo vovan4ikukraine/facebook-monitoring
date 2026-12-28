@@ -8,7 +8,8 @@ newest_topup_threshold: 3
 
 price_min: 70
 price_max: 400
-max_distance_miles: 22
+max_distance_miles: 20
+max_listing_age_hours: 24
 collection_only_max_miles: 15
 min_title_chars: 8
 
