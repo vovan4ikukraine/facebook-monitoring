@@ -168,7 +168,7 @@ class FilterTests(unittest.TestCase):
         )
         self.assertEqual(loaded.max_distance_miles, 20)
         self.assertEqual(loaded.max_listing_age_hours, 24)
-        self.assertEqual(loaded.collection_only_max_miles, 15)
+        self.assertEqual(loaded.collection_only_max_miles, 20)
         self.assertEqual(
             detail_reject_reason("Vintage brass lamp", "Good condition", 23, 1, price, loaded, checker),
             "distance",
@@ -452,8 +452,8 @@ class EstimatedDistanceTests(unittest.TestCase):
         loaded = cfg()
         self.assertIsNone(estimated_distance_reject_reason(20, False, loaded))
         self.assertEqual(estimated_distance_reject_reason(20.01, False, loaded), "distance")
-        self.assertIsNone(estimated_distance_reject_reason(15, True, loaded))
-        self.assertEqual(estimated_distance_reject_reason(15.01, True, loaded), "collection_only")
+        self.assertIsNone(estimated_distance_reject_reason(20, True, loaded))
+        self.assertEqual(estimated_distance_reject_reason(20.01, True, loaded), "collection_only")
         self.assertEqual(estimated_distance_reject_reason(None, False, loaded), "location_unknown")
         self.assertEqual(estimated_distance_reject_reason(None, True, loaded), "location_unknown")
 
