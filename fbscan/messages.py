@@ -39,8 +39,9 @@ def format_alert(
     lines.append("")
     lines.append(f"💰 Покупка {money(asking)} → оценка продажи {money(sell)}")
     fee_cost = sell * fee_rate + fee_fixed
+    liquidity_ru = {"high": "высокая", "medium": "средняя", "low": "низкая"}.get(liquidity.casefold(), liquidity)
     lines.append(
-        f"📈 Net profit ~{money(round(net))} | Conf {confidence:.2f} | Liquidity: {liquidity}"
+        f"📈 Чистая прибыль ~{money(round(net))} | Уверенность {confidence:.2f} | Ликвидность: {liquidity_ru}"
     )
     lines.append(f"💸 Комиссии ~{money(fee_cost)} | Топливо ~{money(fuel)}")
     if max_buy is not None:
