@@ -35,7 +35,7 @@ _COLLECTION_RE = re.compile(r"\bcollection\s+only\b", re.IGNORECASE)
 
 _LOCATION_LABEL_RE = re.compile(
     r"(?:listed(?:\s+\d+\s+(?:minutes?|mins?|hours?|hrs?|days?|weeks?|months?)\s+ago)?\s+(?:in|here)|located\s+in|approx(?:imate)?\s+location|location|"
-    r"размещено\s+(?:здесь|в)|местоположение(?:\s+указано\s+приблизительно)?)"
+    r"размещено(?:\s+\d+\s+\S+(?:\s+\S+)?\s+назад)?\s+(?:здесь|в)|местоположение(?:\s+указано\s+приблизительно)?)"
     r"\s*[:·-]?\s*(.*)$",
     re.IGNORECASE,
 )
@@ -160,7 +160,7 @@ _AGE_RE = re.compile(
     r"\b(?:listed|posted)\s+(\d+)\s*(minutes?|mins?|m|hours?|hrs?|h|days?|d|weeks?|w|months?|mo|years?|y)\s+ago\b",
     re.IGNORECASE,
 )
-_JUST_LISTED_RE = re.compile(r"\b(?:just listed|listed today|posted today)\b", re.IGNORECASE)
+_JUST_LISTED_RE = re.compile(r"\b(?:just listed|listed today|posted today)\b|(?:только что размещено|размещено сегодня|опубликовано сегодня)", re.IGNORECASE)\n_RU_AGE_RE = re.compile(\n    r"размещено\\s+(\\d+)\\s*(мин(?:\\.|ут(?:а|ы)?)?|ч(?:\\.|ас(?:а|ов)?)?|д(?:\\.|ень|ня|ней)?|нед(?:\\.|еля|ели|ель)?|мес(?:\\.|яц|яца|яцев)?|год(?:\\.|а|лет)?)\\s+назад",\n    re.IGNORECASE,\n)
 
 
 def listing_age_minutes(text: str) -> float | None:
@@ -169,23 +169,41 @@ def listing_age_minutes(text: str) -> float | None:
     if _JUST_LISTED_RE.search(normalized):
         return 0.0
     match = _AGE_RE.search(normalized)
-    if not match:
-        return None
-    amount = int(match.group(1))
-    unit = match.group(2).casefold()
-    if unit.startswith("mo"):
-        factor = 30 * 24 * 60
-    elif unit.startswith("m"):
-        factor = 1
-    elif unit.startswith("h"):
-        factor = 60
-    elif unit.startswith("d"):
-        # Facebook rounds "1 day ago"; it can already mean more than 24 hours.
-        factor = 24 * 60 + 1
-    elif unit.startswith("w"):
-        factor = 7 * 24 * 60
+    if match:
+        amount = int(match.group(1))
+        unit = match.group(2).casefold()
+        if unit.startswith("mo"):
+            factor = 30 * 24 * 60
+        elif unit.startswith("m"):
+            factor = 1
+        elif unit.startswith("h"):
+            factor = 60
+        elif unit.startswith("d"):
+            # Facebook rounds "1 day ago"; it can already mean more than 24 hours.
+            factor = 24 * 60 + 1
+        elif unit.startswith("w"):
+            factor = 7 * 24 * 60
+        else:
+            factor = 365 * 24 * 60
     else:
-        factor = 365 * 24 * 60
+        match = _RU_AGE_RE.search(normalized)
+        if not match:
+            return None
+        amount = int(match.group(1))
+        unit = match.group(2).casefold()
+        if unit.startswith("мин"):
+            factor = 1
+        elif unit.startswith("ч"):
+            factor = 60
+        elif unit.startswith("д"):
+            # Russian Facebook day labels are rounded too.
+            factor = 24 * 60 + 1
+        elif unit.startswith("нед"):
+            factor = 7 * 24 * 60
+        elif unit.startswith("мес"):
+            factor = 30 * 24 * 60
+        else:
+            factor = 365 * 24 * 60
     return float(amount * factor)
 
 
