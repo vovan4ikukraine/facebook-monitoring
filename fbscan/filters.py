@@ -156,6 +156,38 @@ def extract_location(text: str) -> str | None:
     return None
 
 
+_AGE_RE = re.compile(
+    r"\\b(?:listed|posted)\\s+(\\d+)\\s*(minutes?|mins?|m|hours?|hrs?|h|days?|d|weeks?|w|months?|mo|years?|y)\\s+ago\\b",
+    re.IGNORECASE,
+)
+_JUST_LISTED_RE = re.compile(r"\\b(?:just listed|listed today|posted today)\\b", re.IGNORECASE)
+
+
+def listing_age_minutes(text: str) -> float | None:
+    """Return the advertised listing age in minutes; None means freshness is unverified."""
+    normalized = normalize(text)
+    if _JUST_LISTED_RE.search(normalized):
+        return 0.0
+    match = _AGE_RE.search(normalized)
+    if not match:
+        return None
+    amount = int(match.group(1))
+    unit = match.group(2).casefold()
+    if unit.startswith("m"):
+        factor = 1
+    elif unit.startswith("h"):
+        factor = 60
+    elif unit.startswith("d"):
+        factor = 24 * 60
+    elif unit.startswith("w"):
+        factor = 7 * 24 * 60
+    elif unit.startswith("mo"):
+        factor = 30 * 24 * 60
+    else:
+        factor = 365 * 24 * 60
+    return float(amount * factor)
+
+
 def has_badge(text: str) -> bool:
     for line in normalize(text).splitlines():
         if _BADGE_LINE.match(line.strip(" ·•-|")):
