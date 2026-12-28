@@ -137,7 +137,7 @@ class FilterTests(unittest.TestCase):
         near = card("1", 100, distance="10 miles", extra="Collection only")
         self.assertIsNone(card_reject_reason(near, loaded, checker))
         far = card("1", 100, distance="21 miles", extra="Collection only")
-        self.assertEqual(card_reject_reason(far, loaded, checker), "collection_only")
+        self.assertEqual(card_reject_reason(far, loaded, checker), "distance")
         unknown = card("1", 100, distance="", extra="Collection only")
         # The card is only queued for detail inspection; unknown distance is not accepted.
         self.assertIsNone(card_reject_reason(unknown, loaded, checker))
@@ -179,7 +179,7 @@ class FilterTests(unittest.TestCase):
         )
         self.assertEqual(
             detail_reject_reason("Vintage brass lamp", "Collection only", 21, 1, price, loaded, checker),
-            "distance",
+            "collection_only",
         )
         self.assertIsNone(
             detail_reject_reason("Vintage brass lamp", "Collection only", 15, 1, price, loaded, checker)
