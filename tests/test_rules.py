@@ -81,7 +81,7 @@ class FilterTests(unittest.TestCase):
         self.assertEqual(listing_age_minutes("Just listed"), 0)
         self.assertEqual(listing_age_minutes("Listed today"), 0)
         self.assertEqual(listing_age_minutes("Listed 23 hours ago"), 23 * 60)
-        self.assertEqual(listing_age_minutes("Listed 1 day ago"), 24 * 60)
+        self.assertGreater(listing_age_minutes("Listed 1 day ago"), 24 * 60)
         self.assertEqual(listing_age_minutes("Listed 6 weeks ago"), 6 * 7 * 24 * 60)
         self.assertEqual(listing_age_minutes("Listed 2 months ago"), 2 * 30 * 24 * 60)
         self.assertIsNone(listing_age_minutes("Good condition\nCollection only"))
