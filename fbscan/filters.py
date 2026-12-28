@@ -157,10 +157,10 @@ def extract_location(text: str) -> str | None:
 
 
 _AGE_RE = re.compile(
-    r"\\b(?:listed|posted)\\s+(\\d+)\\s*(minutes?|mins?|m|hours?|hrs?|h|days?|d|weeks?|w|months?|mo|years?|y)\\s+ago\\b",
+    r"\b(?:listed|posted)\s+(\d+)\s*(minutes?|mins?|m|hours?|hrs?|h|days?|d|weeks?|w|months?|mo|years?|y)\s+ago\b",
     re.IGNORECASE,
 )
-_JUST_LISTED_RE = re.compile(r"\\b(?:just listed|listed today|posted today)\\b", re.IGNORECASE)
+_JUST_LISTED_RE = re.compile(r"\b(?:just listed|listed today|posted today)\b", re.IGNORECASE)
 
 
 def listing_age_minutes(text: str) -> float | None:
