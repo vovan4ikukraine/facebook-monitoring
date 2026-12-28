@@ -34,7 +34,7 @@ _BADGE_LINE = re.compile(r"^(?:pending|sold|sale pending)$", re.IGNORECASE)
 _COLLECTION_RE = re.compile(r"\bcollection\s+only\b", re.IGNORECASE)
 
 _LOCATION_LABEL_RE = re.compile(
-    r"(?:listed\s+(?:in|here)|located\s+in|approx(?:imate)?\s+location|location|"
+    r"(?:listed(?:\s+\d+\s+(?:minutes?|mins?|hours?|hrs?|days?|weeks?|months?)\s+ago)?\s+(?:in|here)|located\s+in|approx(?:imate)?\s+location|location|"
     r"размещено\s+(?:здесь|в)|местоположение(?:\s+указано\s+приблизительно)?)"
     r"\s*[:·-]?\s*(.*)$",
     re.IGNORECASE,
