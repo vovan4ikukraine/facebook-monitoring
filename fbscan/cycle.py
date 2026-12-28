@@ -352,10 +352,12 @@ def _open_one(
         price,
         cfg,
         stops,
-        allow_unknown_distance=may_estimate_distance,
+        # Keep uncertain locations for Gemini assessment and a clearly marked
+        # Telegram alert if no reliable distance can ultimately be established.
+        allow_unknown_distance=True,
     )
     asking = price.value if price.ok else listing.last_seen_price
-    if reason or asking is None or (distance is None and not may_estimate_distance):
+    if reason or asking is None:
         db.mark_rejected_detail(
             listing.item_id,
             reason or "location_unknown",
@@ -422,20 +424,19 @@ def _open_one(
 
     if distance is None:
         estimate = result.estimated_distance_miles
-        # Model confidence is only a gate, not proof: malformed/out-of-range
-        # estimates are rejected by the parser and unknown locations never pass.
-        if estimate is None or result.distance_confidence < 0.80:
-            db.mark_rejected_detail(listing.item_id, "location_unknown", asking, None, utcnow())
-            stats.filtered += 1
-            log.info("location estimate unavailable/uncertain %s (%s)", listing.item_id, seller_location)
-            return
-        # Never let a rounded Marketplace distance understate the place-based estimate.
-        distance = max(estimate, card_distance or 0.0)
-        db.cache_location_distance(seller_location, distance, utcnow())
-    distance_reason = estimated_distance_reject_reason(
-        distance,
-        has_collection_only(focused),
-        cfg,
+        if estimate is not None and result.distance_confidence >= 0.80:
+            # Never let a rounded Marketplace distance understate the place-based estimate.
+            distance = max(estimate, card_distance or 0.0)
+            if seller_location:
+                db.cache_location_distance(seller_location, distance, utcnow())
+        else:
+            log.warning(
+                "location remains unknown after checks; keep for Telegram annotation %s (%s)",
+                listing.item_id, seller_location or "no seller location",
+            )
+    distance_reason = (
+        estimated_distance_reject_reason(distance, has_collection_only(focused), cfg)
+        if distance is not None else None
     )
     if distance_reason:
         db.mark_rejected_detail(listing.item_id, distance_reason, asking, distance, utcnow())
