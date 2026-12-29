@@ -638,16 +638,27 @@ def _is_transient_provider_error(exc: Exception) -> bool:
 
 
 def _retry_after_seconds(exc: Exception) -> float | None:
-    """Read a provider Retry-After hint when the SDK exposes response headers."""
+    """Read Retry-After from headers or Google quota error text."""
     response = getattr(exc, "response", None)
     headers = getattr(response, "headers", None)
-    if headers is None:
-        return None
-    try:
-        value = headers.get("Retry-After") or headers.get("retry-after")
-        return max(0.0, float(value)) if value is not None else None
-    except (TypeError, ValueError):
-        return None
+    if headers is not None:
+        try:
+            value = headers.get("Retry-After") or headers.get("retry-after")
+            if value is not None:
+                return max(0.0, float(value))
+        except (TypeError, ValueError):
+            pass
+    message = str(exc).lower()
+    hours_minutes = re.search(r"retry in\\s+(\\d+)h\\s*(\\d+)m", message)
+    if hours_minutes:
+        return int(hours_minutes.group(1)) * 3600 + int(hours_minutes.group(2)) * 60
+    seconds = re.search(r"retry in\\s+(\\d+(?:\\.\\d+)?)s", message)
+    if seconds:
+        return float(seconds.group(1))
+    retry_delay = re.search(r'"retrydelay"\\s*:\\s*"?(\\d+(?:\\.\\d+)?)s', message)
+    if retry_delay:
+        return float(retry_delay.group(1))
+    return None
 
 def _primary(
     cfg: Config,
@@ -720,7 +731,7 @@ def _primary(
             if _is_rate_limit_error(exc):
                 retry_after = _retry_after_seconds(exc)
                 cooldown = (
-                    86400.0 if _is_daily_quota_error(exc)
+                    min(86400.0, max(600.0, retry_after or 86400.0)) if _is_daily_quota_error(exc)
                     else min(3600.0, max(600.0, retry_after or 0.0))
                 )
                 remaining = _trip_primary_circuit(cooldown, f"HTTP 429: {type(exc).__name__}")
