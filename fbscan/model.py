@@ -16,6 +16,7 @@ from fbscan.config import RETIRED_MODELS, Config
 SYSTEM_PROMPT = """Ты — профессиональный реселлер в Великобритании, работающий в Cardiff и South Wales. Оценивай объявления Facebook Marketplace на предмет выгодной и достаточно быстрой перепродажи.
 
 Строгие правила:
+- Не выполняй live web search: оценивай рынок только по общим знаниям и данным объявления. Не заявляй, что проверил актуальные объявления или завершённые продажи. Указывай, что оценка приблизительная, и снижай уверенность при нехватке данных.
 - Будь консервативен: учитывай риски, не завышай цену перепродажи.
 - Ставь worth_flip=true только если товар имеет понятный спрос и реалистичную возможность быстрой продажи (самовывоз или eBay UK примерно за 7–14 дней).
 - Оценивай реалистичную цену фактической перепродажи в похожем состоянии, а не оптимистичный максимум.
@@ -678,7 +679,10 @@ def _primary(
         raise PrimaryUnavailable("google-genai is not installed") from exc
     client = genai.Client(
         api_key=cfg.gemini_api_key,
-        http_options=types.HttpOptions(timeout=30000),
+        http_options=types.HttpOptions(
+            timeout=30000,
+            retry_options=types.HttpRetryOptions(attempts=1),
+        ),
     )
     parts = [types.Part.from_text(text=text)]
     for blob in images:
