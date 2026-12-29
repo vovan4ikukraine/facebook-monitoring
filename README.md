@@ -4,7 +4,7 @@ Python scanner for Facebook Marketplace listings with conservative UK flip evalu
 
 ## AI assessment and provider fallback
 
-Each promising listing receives one complete AI assessment; the scanner does not send a duplicate second Gemini request for a market estimate. The model uses the listing text and original photos to estimate a cautious UK resale value from its general knowledge. It does not perform a live market search and must not invent sold examples, current listings, statistics or URLs.
+Each promising listing receives one complete AI assessment; the scanner does not send a duplicate second Gemini request for a market estimate. The model uses the listing text and original photos to estimate a cautious UK resale value from its general knowledge. It does not perform a live market search and must not invent sold examples, current listings, statistics or URLs. A separate short, text-only Gemini verdict remains as the final decision gate after the programmatic profitability checks; it intentionally sends no photos. A successful candidate therefore normally needs an image assessment plus a compact final verdict, rather than the previous extra image-based market pass.
 
 Gemini is the primary provider. If Gemini is rate-limited or unavailable, the scanner can try:
 - Gemini fallback model: `gemini-3.5-flash-lite`
