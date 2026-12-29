@@ -401,7 +401,9 @@ def _open_one(
         return
 
     stats.model_errors = 0
-    # One full Gemini assessment is enough; a duplicate second pass doubled API usage\n    # without access to live market data or new evidence.\n    if distance is None:
+    # One full Gemini assessment is enough; a duplicate second pass doubled API usage
+    # without access to live market data or new evidence.
+    if distance is None:
         estimate = result.estimated_distance_miles
         if estimate is not None and result.distance_confidence >= 0.80:
             # Never let a rounded Marketplace distance understate the place-based estimate.
