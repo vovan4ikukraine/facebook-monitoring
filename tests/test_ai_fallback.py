@@ -3,7 +3,7 @@ import json
 import unittest
 from unittest.mock import patch
 
-from fbscan.model import _fallback_schema_instruction, _openai_compatible
+from fbscan.model import _fallback_schema_instruction, _is_daily_quota_error, _openai_compatible, _retry_after_seconds
 
 
 class _Response:
@@ -35,6 +35,13 @@ class ProviderFallbackTests(unittest.TestCase):
         instruction = _fallback_schema_instruction(256)
         self.assertIn('"take": boolean', instruction)
         self.assertIn('"reason": string', instruction)
+
+    def test_daily_quota_retry_delay_is_parsed(self):
+        error = RuntimeError(
+            "RESOURCE_EXHAUSTED: generate_content_free_tier_requests; please retry in 16h13m"
+        )
+        self.assertTrue(_is_daily_quota_error(error))
+        self.assertEqual(_retry_after_seconds(error), 16 * 3600 + 13 * 60)
 
     def test_openai_compatible_provider_receives_image_and_returns_text(self):
         body = json.dumps({
