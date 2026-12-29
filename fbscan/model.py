@@ -344,7 +344,7 @@ def _complete(
         try:
             raw = _openai_compatible(
                 provider, api_key, endpoint, model_name,
-                text, images, system + "\\n\\n" + fallback_instruction, max_tokens,
+                text, images, system + "\n\n" + fallback_instruction, max_tokens,
             )
             logger.info("AI fallback success provider=%s model=%s images=%d", provider, model_name, len(images))
             return raw, f"{provider}:{model_name}"
