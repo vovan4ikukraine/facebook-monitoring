@@ -39,7 +39,9 @@ class Telegram:
         thread = self._thread
         if thread is not None and thread is not threading.current_thread():
             # getUpdates has a bounded HTTP timeout; join before the caller closes SQLite.
-            thread.join()
+            thread.join(timeout=45)
+            if thread.is_alive():
+                log.error("telegram poll thread did not stop within 45 seconds")
         self._thread = None
 
     def send_text(self, text: str) -> bool:
@@ -87,6 +89,7 @@ class Telegram:
             return None
 
     def _loop(self) -> None:
+        failures = 0
         while not self._stop.is_set():
             try:
                 payload = self._call(
@@ -98,12 +101,20 @@ class Telegram:
                     },
                     timeout=40,
                 )
-            except Exception:
+            except Exception as exc:
                 if self._stop.is_set():
                     return
-                log.exception("telegram poll")
-                self._stop.wait(5)
+                failures += 1
+                delay = min(60, 5 * (2 ** min(failures - 1, 4)))
+                log.warning(
+                    "telegram poll failed type=%s consecutive_failures=%d retry_in_seconds=%d",
+                    type(exc).__name__, failures, delay,
+                )
+                self._stop.wait(delay)
                 continue
+            if failures:
+                log.info("telegram polling recovered after %d consecutive failures", failures)
+            failures = 0
             for update in payload.get("result", []):
                 self._process_update(update)
 

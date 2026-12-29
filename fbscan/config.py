@@ -69,6 +69,9 @@ class Config:
     telegram_token: str
     telegram_chat_id: str
     gemini_api_key: str
+    gemini_backup_api_key: str
+    groq_api_key: str
+    openrouter_api_key: str
 
     def with_newest_url(self, url: str) -> Config:
         return Config(**{**self.__dict__, "newest_url": url})
@@ -154,6 +157,9 @@ def load_config(root: Path) -> Config:
         telegram_token=os.environ.get("TELEGRAM_BOT_TOKEN", "").strip(),
         telegram_chat_id=os.environ.get("TELEGRAM_CHAT_ID", "").strip(),
         gemini_api_key=os.environ.get("GEMINI_API_KEY", "").strip(),
+        gemini_backup_api_key=os.environ.get("GEMINI_BACKUP_API_KEY", "").strip(),
+        groq_api_key=os.environ.get("GROQ_API_KEY", "").strip(),
+        openrouter_api_key=os.environ.get("OPENROUTER_API_KEY", "").strip(),
     )
 
 

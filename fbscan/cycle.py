@@ -401,26 +401,8 @@ def _open_one(
         return
 
     stats.model_errors = 0
-    if result.worth_flip and result.confidence >= cfg.min_confidence:
-        approximate_market_context = (
-            "SECOND-PASS REQUEST: Reassess this item independently as a UK reseller. "
-            "Estimate a realistic resale price from your general knowledge, not a live search. "
-            "Consider likely private-sale and eBay exit values, exact model and storage, condition, "
-            "battery health, accessories, warranty, demand and time-to-sell. State uncertainty clearly. "
-            "Do not claim to have checked current eBay listings, sold prices, or Back Market. "
-            "Do not invent comparable transactions, statistics, or URLs. Use a conservative estimate."
-        )
-        try:
-            result = evaluate(
-                cfg, title=title, asking=asking, distance=distance,
-                description=focused, images=blobs, ledger=book,
-                location=seller_location or "",
-                market_context=approximate_market_context,
-            )
-        except ModelError as exc:
-            _model_failed(db, cfg, listing.item_id, listing.status, exc, stats)
-            return
-
+    # One full Gemini assessment is enough; a duplicate second pass doubled API usage
+    # without access to live market data or new evidence.
     if distance is None:
         estimate = result.estimated_distance_miles
         if estimate is not None and result.distance_confidence >= 0.80:
