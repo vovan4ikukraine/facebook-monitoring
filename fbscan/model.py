@@ -80,6 +80,20 @@ def _is_rate_limit_error(exc: Exception) -> bool:
     )
 
 
+def _is_daily_quota_error(exc: Exception) -> bool:
+    message = str(exc).lower()
+    return any(
+        token in message
+        for token in (
+            "generate_content_free_tier_requests",
+            "requests per day",
+            "requests_per_day",
+            "daily quota",
+            "quota per day",
+        )
+    )
+
+
 class ModelError(Exception):
     def __init__(self, message: str, *, raw: str = "", model: str = ""):
         super().__init__(message)
@@ -701,7 +715,10 @@ def _primary(
         except Exception as exc:
             if _is_rate_limit_error(exc):
                 retry_after = _retry_after_seconds(exc)
-                cooldown = min(3600.0, max(600.0, retry_after or 0.0))
+                cooldown = (
+                    86400.0 if _is_daily_quota_error(exc)
+                    else min(3600.0, max(600.0, retry_after or 0.0))
+                )
                 remaining = _trip_primary_circuit(cooldown, f"HTTP 429: {type(exc).__name__}")
                 logger.warning(
                     "Primary Gemini rate-limited model=%s; opening circuit for %.0fs and switching to fallback",
