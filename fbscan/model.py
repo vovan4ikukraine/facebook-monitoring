@@ -328,16 +328,17 @@ def _complete(
     max_tokens: int,
 ) -> tuple[str, str]:
     failures: list[str] = []
+    # Try both configured models on the primary Google account first.
     try:
         return _primary(
             cfg, text, images, system=system,
             schema_fn=gemini_schema, max_tokens=max_tokens,
         )
     except PrimaryUnavailable as exc:
-        failures.append(f"primary Gemini: {exc}")
+        failures.append(f"primary Gemini account / {cfg.primary_model}: {exc}")
 
     if cfg.fallback_model.startswith("gemini-"):
-        logger.warning("Primary Gemini unavailable; trying Gemini fallback=%s", cfg.fallback_model)
+        logger.warning("Primary Gemini unavailable; trying model=%s on primary account", cfg.fallback_model)
         try:
             return _primary(
                 cfg, text, images, system=system,
@@ -345,8 +346,29 @@ def _complete(
                 model=cfg.fallback_model,
             )
         except PrimaryUnavailable as exc:
-            failures.append(f"Gemini fallback: {exc}")
-            logger.warning("Gemini fallback unavailable model=%s error_type=%s", cfg.fallback_model, type(exc).__name__)
+            failures.append(f"primary Gemini account / {cfg.fallback_model}: {exc}")
+
+    # A different Google API key is a separate project/account quota pool.
+    if cfg.gemini_backup_api_key:
+        for backup_model in dict.fromkeys((cfg.primary_model, cfg.fallback_model)):
+            if not backup_model.startswith("gemini-"):
+                continue
+            try:
+                logger.warning("Trying secondary Gemini account model=%s", backup_model)
+                return _primary(
+                    cfg, text, images, system=system,
+                    schema_fn=gemini_schema, max_tokens=max_tokens,
+                    model=backup_model,
+                    api_key=cfg.gemini_backup_api_key,
+                    account_label="secondary",
+                    use_primary_circuit=False,
+                )
+            except PrimaryUnavailable as exc:
+                failures.append(f"secondary Gemini account / {backup_model}: {exc}")
+                logger.warning(
+                    "Secondary Gemini unavailable model=%s error_type=%s",
+                    backup_model, type(exc).__name__,
+                )
 
     fallback_instruction = _fallback_schema_instruction(max_tokens)
     providers = (
@@ -669,11 +691,14 @@ def _primary(
     schema_fn,
     max_tokens: int,
     model: str | None = None,
+    api_key: str | None = None,
+    account_label: str = "primary",
+    use_primary_circuit: bool = True,
 ) -> tuple[str, str]:
     model_name = model or cfg.primary_model
     if model_name in RETIRED_MODELS:
         raise PrimaryUnavailable(f"{model_name} is retired")
-    if model_name == cfg.primary_model:
+    if use_primary_circuit and model_name == cfg.primary_model:
         remaining = _primary_circuit_remaining()
         if remaining > 0:
             logger.warning(
@@ -689,7 +714,7 @@ def _primary(
     except ImportError as exc:
         raise PrimaryUnavailable("google-genai is not installed") from exc
     client = genai.Client(
-        api_key=cfg.gemini_api_key,
+        api_key=api_key or cfg.gemini_api_key,
         http_options=types.HttpOptions(
             timeout=30000,
             retry_options=types.HttpRetryOptions(attempts=1),
@@ -706,9 +731,9 @@ def _primary(
     )
     image_bytes = sum(len(blob) for blob in images)
     logger.info(
-        "Gemini request start model=%s text_chars=%d system_chars=%d "
+        "Gemini request start account=%s model=%s text_chars=%d system_chars=%d "
         "images=%d image_bytes=%d max_output_tokens=%d",
-        model_name, len(text), len(system), len(images), image_bytes, max_tokens,
+        account_label, model_name, len(text), len(system), len(images), image_bytes, max_tokens,
     )
     response = None
     started = time.monotonic()
@@ -721,8 +746,8 @@ def _primary(
                 config=request_config,
             )
             logger.info(
-                "Gemini request success model=%s attempt=%d elapsed_seconds=%.2f",
-                model_name, attempt + 1, time.monotonic() - attempt_started,
+                "Gemini request success account=%s model=%s attempt=%d elapsed_seconds=%.2f",
+                account_label, model_name, attempt + 1, time.monotonic() - attempt_started,
             )
             break
         except ModelError:
@@ -734,7 +759,10 @@ def _primary(
                     min(86400.0, max(600.0, retry_after or 86400.0)) if _is_daily_quota_error(exc)
                     else min(3600.0, max(600.0, retry_after or 0.0))
                 )
-                remaining = _trip_primary_circuit(cooldown, f"HTTP 429: {type(exc).__name__}")
+                remaining = (
+                    _trip_primary_circuit(cooldown, f"HTTP 429: {type(exc).__name__}")
+                    if use_primary_circuit else cooldown
+                )
                 logger.warning(
                     "Primary Gemini rate-limited model=%s; opening circuit for %.0fs and switching to fallback",
                     model_name, remaining,
