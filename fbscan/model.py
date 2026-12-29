@@ -649,13 +649,13 @@ def _retry_after_seconds(exc: Exception) -> float | None:
         except (TypeError, ValueError):
             pass
     message = str(exc).lower()
-    hours_minutes = re.search(r"retry in\\s+(\\d+)h\\s*(\\d+)m", message)
+    hours_minutes = re.search(r"retry in\s+(\d+)h\s*(\d+)m", message)
     if hours_minutes:
         return int(hours_minutes.group(1)) * 3600 + int(hours_minutes.group(2)) * 60
-    seconds = re.search(r"retry in\\s+(\\d+(?:\\.\\d+)?)s", message)
+    seconds = re.search(r"retry in\s+(\d+(?:\.\d+)?)s", message)
     if seconds:
         return float(seconds.group(1))
-    retry_delay = re.search(r'"retrydelay"\\s*:\\s*"?(\\d+(?:\\.\\d+)?)s', message)
+    retry_delay = re.search(r'"retrydelay"\s*:\s*"?(\d+(?:\.\d+)?)s', message)
     if retry_delay:
         return float(retry_delay.group(1))
     return None
