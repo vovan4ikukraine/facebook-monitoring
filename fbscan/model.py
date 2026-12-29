@@ -461,7 +461,11 @@ def _complete_validated(
     try:
         return decoder(raw, model)
     except ModelError as primary_error:
-        if not cfg.fallback_model.startswith("gemini-") or cfg.fallback_model == model:
+        if (
+            not cfg.fallback_model.startswith("gemini-")
+            or cfg.fallback_model == model
+            or model.startswith(("Groq:", "OpenRouter:"))
+        ):
             raise
 
         logger.warning(
