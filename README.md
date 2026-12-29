@@ -2,12 +2,19 @@
 
 Python scanner for Facebook Marketplace listings with conservative UK flip evaluation.
 
-## Gemini-only market estimate
+## AI assessment and provider fallback
 
-For a promising listing, Gemini performs a second, more detailed assessment using the same original photos, title, description, asking price and seller details. It estimates a realistic UK resale value from its general knowledge and the listing evidence. No SoldComps, eBay Developer API, Back Market scraper, or separate market-data credentials are used.
+Each promising listing receives one complete AI assessment; the scanner does not send a duplicate second Gemini request for a market estimate. The model uses the listing text and original photos to estimate a cautious UK resale value from its general knowledge. It does not perform a live market search and must not invent sold examples, current listings, statistics or URLs.
 
-**This is an approximate AI estimate, not a live market search.** Gemini cannot verify today's eBay sold prices or current listings in this mode. It must not claim that it checked current listings, invent sold examples, statistics or URLs, and should lower confidence when the exact model, storage, condition or battery health is unclear.
+Gemini is the primary provider. If Gemini is rate-limited or unavailable, the scanner can try:
+- Gemini fallback model: `gemini-3.5-flash-lite`
+- Groq vision: `qwen/qwen3.8-27b`
+- OpenRouter free vision model: `google/gemma-4-31b-it:free`
 
-Existing programmatic profitability, confidence, liquidity and implausible-price checks remain in place. Only listings that pass all checks and the final Gemini verdict are sent to Telegram.
+Gemini remains required as the configured primary API key. Groq and OpenRouter are optional: add `GROQ_API_KEY` and/or `OPENROUTER_API_KEY` to your local `.env`. Never commit real keys. The optional providers are called only after Gemini fails. Their free-tier limits and model availability can change; check each provider dashboard. Groq and OpenRouter are independent services and have their own limits.
 
-The second assessment consumes an additional Gemini API request for each promising candidate. Gemini free-tier quotas and rate limits still apply. The scanner does not require Google Cloud billing or separate market-data API keys.
+The same photos and listing context are passed to the fallback provider. A fallback model may assess condition or resale value differently, so its result remains subject to the scanner's existing programmatic profitability, confidence, liquidity, geography and final-verdict checks.
+
+## API resilience
+
+Gemini calls use a bounded HTTP timeout and at most one retry for transient overloads. A daily free-tier quota error opens a 24-hour process-local circuit breaker rather than repeatedly requesting a quota that cannot recover during the day. Telegram polling uses exponential reconnect backoff and bounded shutdown.
