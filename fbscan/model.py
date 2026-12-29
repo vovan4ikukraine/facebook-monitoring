@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import base64
 import json
 import logging
 import math
 import random
 import re
 import time
+import urllib.error
+import urllib.request
 from dataclasses import dataclass
 
 from fbscan.config import RETIRED_MODELS, Config
@@ -16,7 +19,8 @@ SYSTEM_PROMPT = """Ты — профессиональный реселлер в
 - Будь консервативен: учитывай риски, не завышай цену перепродажи.
 - Ставь worth_flip=true только если товар имеет понятный спрос и реалистичную возможность быстрой продажи (самовывоз или eBay UK примерно за 7–14 дней).
 - Оценивай реалистичную цену фактической перепродажи в похожем состоянии, а не оптимистичный максимум.
-- Первый проход — предварительная оценка. Не отклоняй узнаваемый и проверяемый товар только из-за неопределённости текущей цены: дай осторожную предварительную оценку для второго прохода Gemini.
+- Сразу дай полную, консервативную оценку перепродажи за один проход. Не отклоняй узнаваемый и проверяемый товар только из-за неопределённости текущей цены.
+- Оцени реалистичную цену перепродажи по общим знаниям и данным объявления; не утверждай, что проверил актуальные объявления или завершённые продажи. Если текущая цена неизвестна, снизь уверенность и выбери осторожную оценку.
 - Не рассчитывай прибыль, комиссии или цену предложения: это рассчитывается программно.
 - Если товар сложно проверить, есть высокий риск мошенничества, слабый спрос или отсутствуют важные детали — снижай уверенность или отклоняй.
 - Не выдумывай сведения, которых нет в объявлении или на фотографиях, кроме географической оценки, описанной ниже.
@@ -308,47 +312,124 @@ def _complete(
     gemini_schema,
     max_tokens: int,
 ) -> tuple[str, str]:
+    failures: list[str] = []
     try:
         return _primary(
-            cfg,
-            text,
-            images,
-            system=system,
-            schema_fn=gemini_schema,
-            max_tokens=max_tokens,
+            cfg, text, images, system=system,
+            schema_fn=gemini_schema, max_tokens=max_tokens,
         )
     except PrimaryUnavailable as exc:
-        if cfg.fallback_model.startswith("gemini-"):
-            logger.warning(
-                "Primary Gemini unavailable; switching to Gemini fallback model=%s",
-                cfg.fallback_model,
+        failures.append(f"primary Gemini: {exc}")
+
+    if cfg.fallback_model.startswith("gemini-"):
+        logger.warning("Primary Gemini unavailable; trying Gemini fallback=%s", cfg.fallback_model)
+        try:
+            return _primary(
+                cfg, text, images, system=system,
+                schema_fn=gemini_schema, max_tokens=max_tokens,
+                model=cfg.fallback_model,
             )
-            try:
-                return _primary(
-                    cfg,
-                    text,
-                    images,
-                    system=system,
-                    schema_fn=gemini_schema,
-                max_tokens=max_tokens,
-                    model=cfg.fallback_model,
-                )
-            except PrimaryUnavailable as fallback_exc:
-                logger.error(
-                    "Gemini fallback unavailable model=%s error_type=%s",
-                    cfg.fallback_model, type(fallback_exc).__name__,
-                )
-                raise ModelError(
-                    f"Primary Gemini unavailable ({exc}); Gemini fallback unavailable ({fallback_exc})",
-                    model=cfg.fallback_model,
-                ) from fallback_exc
-        logger.error(
-            "Primary and Gemini fallback unavailable; no other provider is configured"
+        except PrimaryUnavailable as exc:
+            failures.append(f"Gemini fallback: {exc}")
+            logger.warning("Gemini fallback unavailable model=%s error_type=%s", cfg.fallback_model, type(exc).__name__)
+
+    fallback_instruction = _fallback_schema_instruction(max_tokens)
+    providers = (
+        ("Groq", cfg.groq_api_key, "https://api.groq.com/openai/v1/chat/completions", "qwen/qwen3.8-27b"),
+        ("OpenRouter", cfg.openrouter_api_key, "https://openrouter.ai/api/v1/chat/completions", "google/gemma-4-31b-it:free"),
+    )
+    for provider, api_key, endpoint, model_name in providers:
+        if not api_key:
+            continue
+        try:
+            raw = _openai_compatible(
+                provider, api_key, endpoint, model_name,
+                text, images, system + "\\n\\n" + fallback_instruction, max_tokens,
+            )
+            logger.info("AI fallback success provider=%s model=%s images=%d", provider, model_name, len(images))
+            return raw, f"{provider}:{model_name}"
+        except Exception as exc:
+            failures.append(f"{provider}: {type(exc).__name__}: {exc}")
+            logger.warning("AI fallback unavailable provider=%s model=%s error_type=%s", provider, model_name, type(exc).__name__)
+
+    raise ModelError(
+        "All configured AI providers failed: " + " | ".join(failures),
+        model=";".join(item.split(":", 1)[0] for item in failures),
+    )
+
+
+def _fallback_schema_instruction(max_tokens: int) -> str:
+    if max_tokens <= 256:
+        return (
+            'Return exactly one JSON object with fields {"take": boolean, "reason": string}. '
+            "Both fields are required. No Markdown or text outside JSON."
         )
-        raise ModelError(
-            f"Primary Gemini unavailable ({exc}); Gemini fallback unavailable",
-            model=cfg.fallback_model,
-        ) from exc
+    return (
+        'Return exactly one JSON object with required fields: '
+        '{"worth_flip": boolean, "estimated_sell_price_gbp": number, '
+        '"confidence": number from 0 to 1, "liquidity": "high"|"medium"|"low", '
+        '"exit_channel": "local"|"ebay"|"either", "category_guess": string, '
+        '"reason": string, "risks": string[], "red_flags": string[], '
+        '"seller_questions": string[], "estimated_distance_miles": number|null, '
+        '"distance_confidence": number from 0 to 1}. No Markdown or text outside JSON.'
+    )
+
+
+def _openai_compatible(
+    provider: str,
+    api_key: str,
+    endpoint: str,
+    model_name: str,
+    text: str,
+    images: list[bytes],
+    system: str,
+    max_tokens: int,
+) -> str:
+    content: list[dict] = [{"type": "text", "text": text}]
+    for blob in images[:3]:
+        encoded = base64.b64encode(blob).decode("ascii")
+        content.append({
+            "type": "image_url",
+            "image_url": {"url": "data:image/jpeg;base64," + encoded},
+        })
+    payload = {
+        "model": model_name,
+        "messages": [
+            {"role": "system", "content": system},
+            {"role": "user", "content": content},
+        ],
+        "max_tokens": max_tokens,
+        "temperature": 0.1,
+    }
+    request = urllib.request.Request(
+        endpoint,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Authorization": "Bearer " + api_key,
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+    if provider == "OpenRouter":
+        request.add_header("HTTP-Referer", "https://github.com/vovan4ikukraine/facebook-monitoring")
+        request.add_header("X-Title", "Facebook Marketplace Monitoring")
+    try:
+        with urllib.request.urlopen(request, timeout=45) as response:
+            body = response.read().decode("utf-8")
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", errors="replace")
+        raise RuntimeError(f"HTTP {exc.code}: {detail[:500]}") from exc
+    payload = json.loads(body)
+    choices = payload.get("choices") or []
+    if not choices:
+        raise RuntimeError("provider returned no choices")
+    message = choices[0].get("message") or {}
+    raw = message.get("content")
+    if isinstance(raw, list):
+        raw = "".join(part.get("text", "") for part in raw if isinstance(part, dict))
+    if not isinstance(raw, str) or not raw.strip():
+        raise RuntimeError("provider returned empty content")
+    return raw.strip()
 
 
 def _complete_validated(
@@ -577,7 +658,10 @@ def _primary(
         from google.genai import types
     except ImportError as exc:
         raise PrimaryUnavailable("google-genai is not installed") from exc
-    client = genai.Client(api_key=cfg.gemini_api_key)
+    client = genai.Client(
+        api_key=cfg.gemini_api_key,
+        http_options=types.HttpOptions(timeout=30000),
+    )
     parts = [types.Part.from_text(text=text)]
     for blob in images:
         parts.append(types.Part.from_bytes(data=blob, mime_type="image/jpeg"))
@@ -595,7 +679,7 @@ def _primary(
     )
     response = None
     started = time.monotonic()
-    for attempt in range(3):
+    for attempt in range(2):
         attempt_started = time.monotonic()
         try:
             response = client.models.generate_content(
@@ -620,7 +704,7 @@ def _primary(
                     model_name, remaining,
                 )
                 raise PrimaryUnavailable(str(exc)) from exc
-            if not _is_transient_provider_error(exc) or attempt == 2:
+            if not _is_transient_provider_error(exc) or attempt == 1:
                 logger.error(
                     "Gemini request failed model=%s attempt=%d elapsed_seconds=%.2f "
                     "total_elapsed_seconds=%.2f error_type=%s",
@@ -629,14 +713,14 @@ def _primary(
                 )
                 raise PrimaryUnavailable(str(exc)) from exc
             retry_after = _retry_after_seconds(exc)
-            base_delay = (2, 5)[attempt]
+            base_delay = 2
             delay = (
                 max(retry_after, 0.5)
                 if retry_after is not None
                 else base_delay + random.uniform(0, 1.5)
             )
             logger.warning(
-                "Gemini transient error model=%s attempt=%d/3 error_type=%s retry_in_seconds=%.1f",
+                "Gemini transient error model=%s attempt=%d/2 error_type=%s retry_in_seconds=%.1f",
                 model_name, attempt + 1, type(exc).__name__, delay,
             )
             time.sleep(delay)
