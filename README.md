@@ -11,7 +11,7 @@ Gemini is the primary provider. If Gemini is rate-limited or unavailable, the sc
 - Groq vision: `qwen/qwen3.8-27b`
 - OpenRouter free vision model: `google/gemma-4-31b-it:free`
 
-Gemini remains required as the configured primary API key. Groq and OpenRouter are optional: add `GROQ_API_KEY` and/or `OPENROUTER_API_KEY` to your local `.env`. Never commit real keys. The optional providers are called only after Gemini fails. Their free-tier limits and model availability can change; check each provider dashboard. Groq and OpenRouter are independent services and have their own limits.
+Gemini remains required as the configured primary API key. An optional second Google account can be configured with `GEMINI_BACKUP_API_KEY`; the bot tries the primary and fallback Gemini models on the first account, then both models on the secondary account. Groq and OpenRouter are optional: add `GROQ_API_KEY` and/or `OPENROUTER_API_KEY` to your local `.env`. Never commit real keys. The optional providers are called only after Gemini fails. Their free-tier limits and model availability can change; check each provider dashboard. Groq and OpenRouter are independent services and have their own limits.
 
 The same photos and listing context are passed to the fallback provider. A fallback model may assess condition or resale value differently, so its result remains subject to the scanner's existing programmatic profitability, confidence, liquidity, geography and final-verdict checks.
 
